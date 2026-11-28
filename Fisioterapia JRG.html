@@ -66,6 +66,35 @@
   try { if (/[?&]app=cisadde(&|$)/.test(location.search)) sessionStorage.setItem(MARCA, '1'); } catch (e) {}
   var enApp = false;
   try { enApp = sessionStorage.getItem(MARCA) === '1' && window.parent !== window; } catch (e) {}
+
+  /* 🔒 Fuera de la app (enlace de GitHub abierto directo) la página queda bloqueada:
+     solo se usa entrando a la app con un correo autorizado. Los archivos guardados en
+     el computador (file://) y el entorno de Claude siguen funcionando. */
+  var URL_APP = 'https://script.google.com/macros/s/AKfycbyoH75Kg0fzxvcD5QbDART7HcjPL0rfR0QFx8SAkKVKhtlrbtJ4l2bvN5_57VJ2888-oQ/exec';
+  if (!enApp && !window.claude && location.protocol !== 'file:') {
+    document.documentElement.classList.add('cz-bloqueado');
+    var est = document.createElement('style');
+    est.textContent = 'html.cz-bloqueado body > *:not(#czBloqueo){display:none!important}' +
+      '#czBloqueo{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:20px;background:#EEF3F7;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#12314A}' +
+      '#czBloqueo .c{max-width:440px;width:100%;background:#fff;border-radius:20px;padding:28px 24px;text-align:center;box-shadow:0 20px 50px -20px rgba(0,0,0,.35)}' +
+      '#czBloqueo img{width:96px;height:96px;border-radius:18px}#czBloqueo h1{font-size:21px;margin:10px 0 6px}#czBloqueo p{margin:0 0 14px;color:#5B7891}' +
+      '#czBloqueo a{display:block;background:#0E8FC4;color:#fff;text-decoration:none;font-weight:800;padding:14px 18px;border-radius:14px;margin-top:6px}' +
+      '#czBloqueo small{display:block;margin-top:14px;color:#8AA3B8;font-size:12.5px}' +
+      '@media (prefers-color-scheme:dark){#czBloqueo{background:#0A1E30;color:#EAF3FA}#czBloqueo .c{background:#12293F}#czBloqueo p{color:#8FB4CE}}';
+    document.head.appendChild(est);
+    var poner = function () {
+      if (document.getElementById('czBloqueo')) return;
+      var d = document.createElement('div');
+      d.id = 'czBloqueo';
+      d.innerHTML = '<div class="c"><img src="iconos/icono-192.png" alt="CISADDE"><h1>🔒 CISADDE ahora se usa desde la app</h1>' +
+        '<p>Para hacer valoraciones entra a la app con tu correo autorizado. Te llegará un código o una invitación.</p>' +
+        '<a href="' + URL_APP + '">Abrir la app CISADDE</a>' +
+        '<small>¿No tienes acceso? Pídeselo a la coordinación de CISADDE.</small></div>';
+      document.body.appendChild(d);
+    };
+    if (document.body) poner(); else document.addEventListener('DOMContentLoaded', poner);
+    return;
+  }
   if (!enApp || window.claude) return;
 
   // Respaldo elegido en "☁️ Respaldos en Drive": se pone como borrador ANTES de que el formato lo lea.

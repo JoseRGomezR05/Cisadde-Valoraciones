@@ -1,7 +1,7 @@
 /* CISADDE · trabajador de la app instalable.
    Primero la red (siempre la versión más nueva); si no hay internet, la copia
    guardada. Así la app abre y se puede seguir valorando sin conexión. */
-const CACHE = 'cisadde-v1';
+const CACHE = 'cisadde-v2'; // v2: borra las copias guardadas antes del bloqueo fuera de la app
 const PAGINAS = ['./', 'Inicio%20CISADDE.html', 'Psicol%C3%B3gica%20JRG.html', 'Terapia%20Ocupacional%20JRG.html',
   'Integraci%C3%B3n%20Sensorial%20JRG.html', 'Fonoaudiologia%20JRG.html', 'Fisioterapia%20JRG.html',
   'Valoraci%C3%B3n%20de%20Taller%20JRG.html', 'manifest.webmanifest', 'iconos/icono-192.png', 'iconos/icono-512.png'];
