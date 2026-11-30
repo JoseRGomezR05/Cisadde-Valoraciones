@@ -67,12 +67,18 @@
   var enApp = false;
   try { enApp = sessionStorage.getItem(MARCA) === '1' && window.parent !== window; } catch (e) {}
 
-  /* 🔒 Fuera de la app (enlace de GitHub abierto directo) la página queda bloqueada:
-     solo se usa entrando a la app con un correo autorizado. Los archivos guardados en
-     el computador (file://) y el entorno de Claude siguen funcionando. */
+  /* 🔒 Enlace de GitHub abierto directo (fuera de la app): BLOQUEAR_GITHUB = true lo bloquea
+     ("CISADDE ahora se usa desde la app"); false lo deja usar normal. Se cambia aquí y se
+     publica (node herramientas/insertar-puente-app.js). Los archivos del computador (file://)
+     y el entorno de Claude no se bloquean nunca. */
   var URL_APP = 'https://script.google.com/macros/s/AKfycbyoH75Kg0fzxvcD5QbDART7HcjPL0rfR0QFx8SAkKVKhtlrbtJ4l2bvN5_57VJ2888-oQ/exec';
-  var BLOQUEAR_FUERA_DE_LA_APP = false; // true = el enlace de GitHub directo muestra "CISADDE ahora se usa desde la app"
-  if (BLOQUEAR_FUERA_DE_LA_APP && !enApp && !window.claude && location.protocol !== 'file:') {
+  var BLOQUEAR_GITHUB = false;
+  if (!enApp && !window.claude && location.protocol !== 'file:') {
+    if (BLOQUEAR_GITHUB) bloquear();
+    return;
+  }
+  function bloquear() {
+    if (document.documentElement.classList.contains('cz-bloqueado')) return;
     document.documentElement.classList.add('cz-bloqueado');
     var est = document.createElement('style');
     est.textContent = 'html.cz-bloqueado body > *:not(#czBloqueo){display:none!important}' +
@@ -94,7 +100,6 @@
       document.body.appendChild(d);
     };
     if (document.body) poner(); else document.addEventListener('DOMContentLoaded', poner);
-    return;
   }
   if (!enApp || window.claude) return;
 
