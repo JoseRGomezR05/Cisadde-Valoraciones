@@ -71,7 +71,8 @@
      solo se usa entrando a la app con un correo autorizado. Los archivos guardados en
      el computador (file://) y el entorno de Claude siguen funcionando. */
   var URL_APP = 'https://script.google.com/macros/s/AKfycbyoH75Kg0fzxvcD5QbDART7HcjPL0rfR0QFx8SAkKVKhtlrbtJ4l2bvN5_57VJ2888-oQ/exec';
-  if (!enApp && !window.claude && location.protocol !== 'file:') {
+  var BLOQUEAR_FUERA_DE_LA_APP = false; // true = el enlace de GitHub directo muestra "CISADDE ahora se usa desde la app"
+  if (BLOQUEAR_FUERA_DE_LA_APP && !enApp && !window.claude && location.protocol !== 'file:') {
     document.documentElement.classList.add('cz-bloqueado');
     var est = document.createElement('style');
     est.textContent = 'html.cz-bloqueado body > *:not(#czBloqueo){display:none!important}' +
