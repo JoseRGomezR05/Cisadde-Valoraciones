@@ -8560,8 +8560,52 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     e.currentTarget.textContent = '✅ Copiado'; setTimeout(() => { $('actaCopiar').textContent = '📋 Copiar texto'; }, 1500);
   };
 
+  /* ---------- 🔒 Clave para entrar al Acta ----------
+     En el código solo van las huellas (SHA-256) de las claves, no las claves.
+     Al escribir una clave válida, el Acta queda abierta en ese equipo 12 horas. */
+  const HUELLAS = ['323976ffc39731c48398646560cf470636b9e39c8c807e1e0ecc6b13db9a993b', '057f47fb455127c423a98372f4cf613aeff2feb1bb897bee9393626c3c196f35'];
+  const CLAVE_ABIERTA = 'cisadde.acta.abierta', HORAS = 12;
+  const abierta = () => { try { return Number(localStorage.getItem(CLAVE_ABIERTA) || 0) > Date.now(); } catch (e) { return false; } };
+  async function huella(s) {
+    const datos = new TextEncoder().encode('cisadde-acta|' + String(s || '').trim().toUpperCase());
+    const h = await crypto.subtle.digest('SHA-256', datos);
+    return Array.from(new Uint8Array(h)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  const cssC = document.createElement('style');
+  cssC.textContent = '#view-acta.acta-cerrada > *:not(.acta-candado){display:none!important}#view-acta:not(.acta-cerrada) .acta-candado{display:none}' +
+    '.acta-candado{max-width:420px;margin:40px auto;text-align:center}.acta-candado input{text-align:center;font-size:17px;letter-spacing:2px;text-transform:uppercase}';
+  document.head.appendChild(cssC);
+  const candado = document.createElement('div');
+  candado.className = 'card acta-candado';
+  candado.innerHTML = '<div style="font-size:40px;line-height:1;">🔒</div><h3 style="margin:8px 0 4px;">Acta de reunión</h3>' +
+    '<p class="tag-note" style="margin-bottom:12px;">Escribe la clave para abrir el acta.</p>' +
+    '<input class="input" id="actaClave" type="password" autocomplete="off" placeholder="Clave">' +
+    '<div class="btn-row" style="justify-content:center;margin-top:10px;"><button class="btn primary" type="button" id="actaEntrar">🔓 Abrir</button></div>' +
+    '<p class="tag-note" id="actaClaveErr" style="margin-top:8px;color:#B42318;display:none;"></p>';
+  sec.prepend(candado);
+  const btnCerrar = document.createElement('button');
+  btnCerrar.type = 'button'; btnCerrar.className = 'btn ghost'; btnCerrar.textContent = '🔒 Bloquear';
+  btnCerrar.title = 'Vuelve a pedir la clave en este equipo';
+  sec.querySelector('.page-head .btn-row').appendChild(btnCerrar);
+  function aplicarCandado() { sec.classList.toggle('acta-cerrada', !abierta()); if (!sec.classList.contains('acta-cerrada')) pintarVista(); }
+  async function probarClave() {
+    const v = $('actaClave').value, err = $('actaClaveErr');
+    if (!v.trim()) { err.textContent = 'Escribe la clave.'; err.style.display = ''; return; }
+    let ok = false;
+    try { ok = HUELLAS.indexOf(await huella(v)) >= 0; } catch (e) { err.textContent = 'Este navegador no puede comprobar la clave. Ábrelo desde el enlace https o la app.'; err.style.display = ''; return; }
+    if (!ok) { err.textContent = 'Clave incorrecta.'; err.style.display = ''; $('actaClave').select(); return; }
+    try { localStorage.setItem(CLAVE_ABIERTA, String(Date.now() + HORAS * 3600000)); } catch (e) {}
+    err.style.display = 'none'; $('actaClave').value = '';
+    aplicarCandado();
+  }
+  $('actaEntrar').onclick = probarClave;
+  $('actaClave').addEventListener('keydown', e => { if (e.key === 'Enter') probarClave(); });
+  btnCerrar.onclick = () => { try { localStorage.removeItem(CLAVE_ABIERTA); } catch (e) {} aplicarCandado(); };
+  nav.addEventListener('click', () => { aplicarCandado(); if (sec.classList.contains('acta-cerrada')) setTimeout(() => $('actaClave').focus(), 50); });
+
   function pintarTodo() { pintarCampos(); pintarTablas(); pintarVista(); }
   pintarTodo();
+  aplicarCandado();
   // Desde la tarjeta "Acta de reunión" de Inicio (…?vista=acta) se abre directo aquí
   try { if (new URLSearchParams(location.search).get('vista') === 'acta') setTimeout(() => nav.click(), 300); } catch (e) {}
   // 🎤 dictado en el objetivo y el desarrollo
