@@ -8312,6 +8312,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     '<div class="card"><div class="card-head"><h3>Datos de la reunión</h3></div><div class="grid cols-3">' +
     campo('numero', 'Acta número') + campo('fecha', 'Fecha', 'date') + campo('ciudad', 'Ciudad') + campo('lugar', 'Lugar de reunión') +
     campo('horaIni', 'Hora inicio', 'time') + campo('horaFin', 'Hora fin', 'time') + '</div></div>' +
+    '<div class="card no-print" id="actaQrCard"><div class="card-head"><h3>📱 Participación con código QR</h3><span class="sub">Profesionales y papás desde su celular</span></div><div id="actaQrCuerpo"></div></div>' +
     '<div class="card"><div class="card-head"><h3>1. Objetivo(s) de la reunión</h3></div><label class="field"><span class="lbl">Objetivo</span>' +
     '<textarea class="input" data-c="objetivo" style="min-height:90px;" placeholder="¿Para qué es la reunión?"></textarea></label><div class="acta-fila-acc">' + iaBtn('objetivo') + '</div></div>' +
     '<div class="card"><div class="card-head"><h3>2. Asistentes a la reunión</h3></div><div data-t="asistentes"></div></div>' +
@@ -8398,15 +8399,19 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
       g.beginPath(); g.moveTo(ult.x, ult.y); g.lineTo(p.x, p.y); g.stroke(); ult = p; hay = true; });
     const fin = () => { trazando = false; };
     cv.addEventListener('pointerup', fin); cv.addEventListener('pointercancel', fin); cv.addEventListener('pointerleave', fin);
-    m.addEventListener('click', e => {
-      const b = e.target.closest('[data-p]'); if (!b) return;
+    let ultToque = 0; // tras firmar con el dedo el navegador a veces no manda el "clic": se responde al soltar
+    const accion = (e, esToque) => {
+      const b = e.target.closest && e.target.closest('[data-p]'); if (!b) return;
+      if (esToque) ultToque = Date.now(); else if (Date.now() - ultToque < 800) return;
       if (b.dataset.p === 'limpiar') { g.clearRect(0, 0, cv.width, cv.height); hay = false; return; }
       if (b.dataset.p === 'ok') {
         if (!hay) { alert('Primero firma en el recuadro.'); return; }
         f.firma = recortar(cv); pintarTabla('firmas'); guardar();
       }
       m.remove();
-    });
+    };
+    m.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') accion(e, true); });
+    m.addEventListener('click', e => accion(e, false));
   }
   // Recorta el espacio en blanco alrededor de la firma y la deja en PNG transparente
   function recortar(cv) {
@@ -8429,7 +8434,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     acta.firmas = a.map(x => ({ nombre: x.nombre, cargo: x.cargo, firma: antes[x.nombre.trim().toLowerCase()] || '' })); pintarTabla('firmas'); guardar();
   };
   $('actaNueva').onclick = () => {
-    if (!confirm('¿Empezar un acta nueva? Se borra lo escrito en esta (descárgala antes si la necesitas). Los datos del formato se conservan.')) return;
+    if (!confirm('¿Empezar un acta nueva? Se borra lo escrito en esta (descárgala antes si la necesitas). Los datos del formato se conservan.' + (acta.qr && acta.qr.abierta ? '\n\nEl código QR de esta reunión se cerrará.' : ''))) return;
+    if (acta.qr && acta.qr.abierta && window.CISADDE_APP) window.CISADDE_APP.pedir('actaQrCerrar', { token: acta.qr.token }).catch(() => {});
     const n = parseInt(acta.numero, 10);
     acta = vacia(isNaN(n) ? '' : String(n + 1)); guardar(); pintarTodo(); estado('🆕 Acta nueva' + (acta.numero ? ' número ' + acta.numero : '') + '.');
   };
@@ -8720,7 +8726,122 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   btnCerrar.onclick = () => { try { localStorage.removeItem(CLAVE_ABIERTA); } catch (e) {} aplicarCandado(); };
   nav.addEventListener('click', () => { aplicarCandado(); if (sec.classList.contains('acta-cerrada')) setTimeout(() => $('actaClave').focus(), 50); });
 
-  function pintarTodo() { pintarCampos(); pintarTablas(); pintarVista(); }
+  /* ---------- 📱 Participación con QR ----------
+     Cada asistente escanea el QR, pone su nombre, escribe o graba su aporte y firma.
+     Su aporte entra en "4. Desarrollo" como "Nombre (cargo): …", se suma a
+     Asistentes y su firma a "6. Firmas". "Finalizar reunión" cierra el QR. */
+  const cssQ = document.createElement('style');
+  cssQ.textContent = '.qr-grid{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:start}@media(max-width:700px){.qr-grid{grid-template-columns:1fr}}' +
+    '.qr-caja{background:#fff;padding:10px;border-radius:14px;border:1px solid var(--border,#D5E2EC);width:220px;height:220px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#5B7891}' +
+    '.qr-lista{margin:8px 0 0;padding:0;list-style:none}.qr-lista li{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line,#E2E8F0);font-size:13.5px}' +
+    '.qr-lista img{height:26px;max-width:80px}.qr-lista .q-nom{font-weight:700}.qr-lista .q-dim{color:var(--text-dim);font-size:12.5px}' +
+    '.qr-vivo{display:inline-block;width:9px;height:9px;border-radius:50%;background:#12B76A;margin-right:6px;animation:qrlat 1.4s infinite}@keyframes qrlat{50%{opacity:.3}}';
+  document.head.appendChild(cssQ);
+  const app = () => window.CISADDE_APP;
+  let hayApp = false, tQr = null, consultando = false;
+  function dibujarQR(div, texto) {
+    const hacer = () => { try { div.innerHTML = ''; new window.QRCode(div, { text: texto, width: 200, height: 200, correctLevel: window.QRCode.CorrectLevel.M }); } catch (e) { div.textContent = 'Sin QR: usa el enlace.'; } };
+    if (window.QRCode) return hacer();
+    const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+    s.onload = hacer; s.onerror = () => { div.textContent = 'No se pudo dibujar el QR (sin internet). Usa el enlace.'; }; document.head.appendChild(s);
+  }
+  function pintarQr() {
+    const c = $('actaQrCuerpo'), q = acta.qr;
+    if (!hayApp) {
+      c.innerHTML = '<p class="tag-note">Cada profesional y cada papá escanea un código QR con su celular, escribe su nombre, <b>graba o escribe su aporte</b> y <b>firma con el dedo</b>. Todo llega solo a esta acta.<br>👉 Disponible al abrir el acta desde la <b>app CISADDE</b>.</p>';
+      return;
+    }
+    if (!q) {
+      c.innerHTML = '<p class="tag-note" style="margin-top:0">Muestra el código en la reunión: cada asistente lo escanea, pone su nombre, <b>graba o escribe su aporte</b> al desarrollo y <b>firma con el dedo</b>. Lo de cada uno aparece aquí con su nombre. Al terminar, toca <b>Finalizar reunión</b> y el QR ya no sirve más.</p>' +
+        '<div class="acta-fila-acc"><button class="btn primary" type="button" id="qrCrear">📱 Crear código QR de la reunión</button></div>';
+      $('qrCrear').onclick = crearQr; return;
+    }
+    const l = q.participantes || [];
+    const lista = l.length ? '<ul class="qr-lista">' + l.map(p => '<li><div style="flex:1;min-width:0"><span class="q-nom">' + esc(p.nombre) + '</span> <span class="q-dim">· ' + esc(p.cargo || (p.rol === 'familia' ? 'Familia' : 'Profesional')) + '</span>' +
+      '<div class="q-dim">' + (p.aporte && p.aporte.trim() ? '📝 ' + esc(p.aporte.trim().slice(0, 90)) + (p.aporte.trim().length > 90 ? '…' : '') : 'Sin aporte todavía') + '</div></div>' +
+      (p.firma ? '<img src="' + esc(p.firma) + '" alt="Firma">' : '<span class="q-dim">sin firma</span>') + '</li>').join('') + '</ul>'
+      : '<p class="tag-note">Todavía nadie ha entrado. Pídeles que escaneen el código.</p>';
+    c.innerHTML = q.abierta
+      ? '<div class="qr-grid"><div><div class="qr-caja" id="qrDibujo">QR…</div></div><div>' +
+        '<p style="margin:0 0 6px;"><span class="qr-vivo"></span><b>Reunión abierta</b> · ' + l.length + ' participante' + (l.length === 1 ? '' : 's') + '</p>' +
+        '<p class="tag-note" style="margin:0 0 8px;">Escanéenlo con la cámara del celular. Se pide entrar con una cuenta de Google (Gmail).</p>' +
+        '<div class="acta-fila-acc"><button class="btn ghost acta-ia" type="button" id="qrCopiar">🔗 Copiar enlace</button><button class="btn ghost acta-ia" type="button" id="qrWa">💬 WhatsApp</button>' +
+        '<button class="btn ghost acta-ia" type="button" id="qrGrande">🔍 Mostrar grande</button></div>' +
+        '<div class="acta-fila-acc"><button class="btn dark" type="button" id="qrCerrar">⏹ Finalizar reunión y cerrar el QR</button></div></div></div>' + lista
+      : '<p style="margin:0 0 6px;"><b>🔒 Reunión finalizada.</b> El código QR ya no se puede usar.</p>' + lista +
+        '<div class="acta-fila-acc"><button class="btn ghost acta-ia" type="button" id="qrOtro">📱 Crear otro QR</button></div>';
+    if (q.abierta) {
+      dibujarQR($('qrDibujo'), q.url);
+      $('qrCopiar').onclick = async (e) => { try { await navigator.clipboard.writeText(q.url); e.currentTarget.textContent = '✅ Copiado'; } catch (x) { prompt('Copia el enlace:', q.url); } };
+      $('qrWa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent('Acta de reunión CISADDE' + (acta.numero ? ' N° ' + acta.numero : '') + ': entra, escribe tu aporte y firma aquí 👉 ' + q.url), '_blank');
+      $('qrGrande').onclick = () => {
+        const m = document.createElement('div'); m.className = 'acta-pad';
+        m.innerHTML = '<div class="caja" style="text-align:center"><h3>📱 Escanea para participar en el acta</h3><div id="qrG" style="display:flex;justify-content:center;margin:12px 0"></div><button class="btn primary" type="button">Cerrar</button></div>';
+        document.body.appendChild(m);
+        const hacer = () => { try { new window.QRCode(m.querySelector('#qrG'), { text: q.url, width: 340, height: 340, correctLevel: window.QRCode.CorrectLevel.M }); } catch (e) {} };
+        window.QRCode ? hacer() : setTimeout(hacer, 800);
+        m.querySelector('button').onclick = () => m.remove();
+      };
+      $('qrCerrar').onclick = cerrarQr;
+    } else $('qrOtro').onclick = () => { if (confirm('¿Crear un QR nuevo para esta acta? Lo que ya llegó se conserva.')) crearQr(); };
+  }
+  async function crearQr() {
+    const b = $('qrCrear') || $('qrOtro'); if (b) { b.disabled = true; b.textContent = '⏳ Creando…'; }
+    try {
+      const r = await app().pedir('actaQrCrear', { numero: acta.numero, fecha: fecha(acta.fecha), lugar: acta.lugar, objetivo: acta.objetivo });
+      acta.qr = { token: r.token, url: r.url, abierta: true, participantes: [], aportes: (acta.qr && acta.qr.aportes) || {} };
+      guardar(); pintarQr(); vigilarQr();
+      estado('📱 Código QR listo. Muéstralo en la reunión.');
+    } catch (e) { estado('No se pudo crear el QR: ' + ((e && e.message) || e), true); if (b) { b.disabled = false; b.textContent = '📱 Crear código QR de la reunión'; } }
+  }
+  async function cerrarQr() {
+    if (!confirm('¿Finalizar la reunión?\n\nEl código QR se cierra y nadie más podrá entrar ni cambiar su aporte o su firma.')) return;
+    const b = $('qrCerrar'); b.disabled = true; b.textContent = '⏳ Cerrando…';
+    try { const r = await app().pedir('actaQrCerrar', { token: acta.qr.token }); aplicarQr(r, true); estado('🔒 Reunión finalizada: el QR ya no se puede usar. Revisa el acta y descárgala.'); }
+    catch (e) { estado('No se pudo cerrar el QR: ' + ((e && e.message) || e), true); b.disabled = false; b.textContent = '⏹ Finalizar reunión y cerrar el QR'; }
+  }
+  const clave = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  // Pone a cada participante en asistentes, firmas y desarrollo (sin pisar lo que se está escribiendo)
+  function aplicarQr(r, forzar) {
+    const q = acta.qr; if (!q || !r) return;
+    const previos = {}; (q.participantes || []).forEach(p => { previos[p.pid] = p; });
+    q.abierta = !!r.abierta; q.aportes = q.aportes || {};
+    q.participantes = (r.participantes || []).map(p => p.igual && previos[p.pid] ? previos[p.pid] : p);
+    const enfoque = document.activeElement, escribiendo = sel => enfoque && enfoque.closest && enfoque.closest(sel);
+    let cTablas = false, cDes = false;
+    const ponerEn = (lst, p, conFirma) => {
+      let f = lst.find(x => clave(x.nombre) === clave(p.nombre));
+      if (!f) { f = lst.find(x => !String(x.nombre || '').trim() && !String(x.cargo || '').trim() && !x.firma); if (f) f.nombre = p.nombre; else { f = { nombre: p.nombre, cargo: '' }; if (conFirma) f.firma = ''; lst.push(f); } cTablas = true; }
+      if (p.cargo && f.cargo !== p.cargo) { f.cargo = p.cargo; cTablas = true; }
+      if (conFirma && p.firma && f.firma !== p.firma) { f.firma = p.firma; cTablas = true; }
+    };
+    if (!escribiendo('[data-t="asistentes"]') && !escribiendo('[data-t="firmas"]')) q.participantes.forEach(p => { if (!p.nombre) return; ponerEn(acta.asistentes, p, false); ponerEn(acta.firmas, p, true); });
+    if (!escribiendo('[data-c="desarrollo"]')) q.participantes.forEach(p => {
+      const txt = String(p.aporte || '').trim(), nuevo = txt ? p.nombre + (p.cargo ? ' (' + p.cargo + ')' : '') + ': ' + txt : '', viejo = q.aportes[p.pid] || '';
+      if (nuevo === viejo) return;
+      const d = String(acta.desarrollo || '');
+      if (viejo && d.indexOf(viejo) >= 0) acta.desarrollo = nuevo ? d.replace(viejo, () => nuevo) : d.replace(viejo, '').replace(/\n{3,}/g, '\n\n').trim();
+      else if (viejo && !forzar) return; // lo editaron a mano: no se toca
+      else if (nuevo) acta.desarrollo = d.trim() ? d.replace(/\s+$/, '') + '\n\n' + nuevo : nuevo;
+      q.aportes[p.pid] = nuevo; cDes = true;
+    });
+    if (cTablas) { pintarTabla('asistentes'); pintarTabla('firmas'); }
+    if (cDes) pintarCampos();
+    guardar(); pintarQr();
+    if (!q.abierta) clearInterval(tQr);
+  }
+  async function consultarQr() {
+    if (consultando || !acta.qr || !acta.qr.abierta || sec.hidden || sec.classList.contains('acta-cerrada')) return;
+    consultando = true;
+    const tengo = {}; (acta.qr.participantes || []).forEach(p => { tengo[p.pid] = p.hora; });
+    try { aplicarQr(await app().pedir('actaQrEstado', { token: acta.qr.token, tengo })); } catch (e) {} finally { consultando = false; }
+  }
+  function vigilarQr() { clearInterval(tQr); if (hayApp && acta.qr && acta.qr.abierta) { tQr = setInterval(consultarQr, 5000); consultarQr(); } }
+  nav.addEventListener('click', () => { if (hayApp) vigilarQr(); });
+  pintarQr();
+  try { if (app() && app().listo) app().listo.then(ok => { hayApp = !!ok; pintarQr(); if (hayApp) vigilarQr(); }); } catch (e) {}
+
+  function pintarTodo() { pintarCampos(); pintarTablas(); pintarVista(); pintarQr(); vigilarQr(); }
   pintarTodo();
   aplicarCandado();
   // Desde la tarjeta "Acta de reunión" de Inicio (…?vista=acta) se abre directo aquí
