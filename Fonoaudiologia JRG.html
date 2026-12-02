@@ -8244,7 +8244,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   function vacia(numero) {
     return { numero: numero || '', fecha: hoy(), ciudad: '', lugar: '', horaIni: '', horaFin: '', objetivo: '',
       asistentes: filas(3, () => ({ nombre: '', cargo: '' })), advertencia: ADVERTENCIA, temas: filas(4, () => ({ tema: '', responsable: '' })),
-      desarrollo: '', compromisos: filas(4, () => ({ tarea: '', responsable: '', fCumpl: '', fSeg: '' })), firmas: filas(3, () => ({ nombre: '', cargo: '' })),
+      desarrollo: '', compromisos: filas(4, () => ({ tarea: '', responsable: '', fCumpl: '', fSeg: '' })), firmas: filas(3, () => ({ nombre: '', cargo: '', firma: '' })),
       elaboro: { nombre: '', cargo: '' }, mejorada: false };
   }
   let acta = Object.assign(vacia(), leer(CLAVE) || {});
@@ -8275,6 +8275,17 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     '.acta-pag .alto td{height:30px}.acta-pag .texto{white-space:pre-wrap;text-align:justify}' +
     '.acta-pag .pie{margin-top:auto;padding-top:24px}.acta-pag .pie td{text-align:center;font-size:11.5px;vertical-align:middle;padding:3px}' +
     '.acta-pag .ver th{background:#002060;color:#fff;text-align:center}.acta-pag .ver td{text-align:center}.acta-pag .ver td:last-child{text-align:left}' +
+    '.acta-firma{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:150px}.acta-firma .muestra{width:120px;height:44px;border:1px dashed var(--line,#C9D3DC);border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;color:#8A97A3;overflow:hidden}' +
+    '.acta-firma .muestra img{max-width:100%;max-height:100%}.acta-firma button{font-size:12px;padding:4px 8px}' +
+    '.acta-pad{position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:12px}' +
+    '.acta-pad .caja{background:#fff;color:#111;border-radius:14px;padding:14px;width:min(620px,100%);box-shadow:0 10px 40px rgba(0,0,0,.3)}' +
+    '.acta-pad canvas{width:100%;height:220px;border:2px dashed #9FB3C8;border-radius:10px;background:#fff;touch-action:none;display:block;cursor:crosshair}' +
+    '.acta-pad .acc{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:10px}.acta-pad h3{margin:0 0 4px;font-size:17px}.acta-pad p{margin:0 0 8px;font-size:13px;color:#555}' +
+    // En el celular las tablas de 3 o más columnas se ven en bloques (cada campo con su etiqueta)
+    '@media (max-width:700px){.acta-tabla.apilar thead{display:none}.acta-tabla.apilar tr{display:grid;grid-template-columns:1fr auto;column-gap:4px;border-bottom:1px solid var(--line,#E2E8F0);padding:6px 0}' +
+    '.acta-tabla.apilar td{padding:2px;grid-column:1}.acta-tabla.apilar td:last-child{grid-column:2;grid-row:1}' +
+    '.acta-tabla.apilar td[data-lbl]::before{content:attr(data-lbl);display:block;font-size:11px;color:var(--text-dim);margin:2px 0}.acta-firma{min-width:0}}' +
+    '.acta-pag .firma-img{max-height:44px;max-width:100%;display:block;margin:auto}' +
     '@media print{#view-acta .no-print{display:none!important}}';
   document.head.appendChild(css);
 
@@ -8341,14 +8352,18 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     asistentes: { cols: [['nombre', 'Nombre'], ['cargo', 'Cargo']], nueva: () => ({ nombre: '', cargo: '' }), boton: '➕ Agregar asistente' },
     temas: { cols: [['tema', 'Tema'], ['responsable', 'Responsable']], nueva: () => ({ tema: '', responsable: '' }), boton: '➕ Agregar tema' },
     compromisos: { cols: [['tarea', 'Tarea'], ['responsable', 'Responsable'], ['fCumpl', 'Fecha de cumplimiento', 'date'], ['fSeg', 'Fecha de seguimiento', 'date']], nueva: () => ({ tarea: '', responsable: '', fCumpl: '', fSeg: '' }), boton: '➕ Agregar compromiso' },
-    firmas: { cols: [['nombre', 'Nombre'], ['cargo', 'Cargo']], nueva: () => ({ nombre: '', cargo: '' }), boton: '➕ Agregar firma' },
+    firmas: { cols: [['nombre', 'Nombre'], ['cargo', 'Cargo'], ['firma', 'Firma', 'firma']], nueva: () => ({ nombre: '', cargo: '', firma: '' }), boton: '➕ Agregar firma' },
     versiones: { cols: [['version', 'Versión'], ['fecha', 'Fecha'], ['responsable', 'Responsable'], ['modificacion', 'Modificación']], nueva: () => ({ version: '', fecha: '', responsable: '', modificacion: '' }), boton: '➕ Agregar versión' }
   };
   const lista = t => t === 'versiones' ? formato.versiones : acta[t];
   function pintarTabla(t) {
     const cfg = TABLAS[t], cont = sec.querySelector('[data-t="' + t + '"]'), l = lista(t);
-    cont.innerHTML = '<table class="acta-tabla"><thead><tr>' + cfg.cols.map(c => '<th>' + c[1] + '</th>').join('') + '<th></th></tr></thead><tbody>' +
-      l.map((f, i) => '<tr>' + cfg.cols.map(c => '<td><input class="input" type="' + (c[2] || 'text') + '" data-tabla="' + t + '" data-i="' + i + '" data-k="' + c[0] + '" value="' + esc(f[c[0]]) + '"></td>').join('') +
+    cont.innerHTML = '<table class="acta-tabla' + (cfg.cols.length > 2 ? ' apilar' : '') + '"><thead><tr>' + cfg.cols.map(c => '<th>' + c[1] + '</th>').join('') + '<th></th></tr></thead><tbody>' +
+      l.map((f, i) => '<tr>' + cfg.cols.map(c => c[2] === 'firma'
+        ? '<td data-lbl="' + c[1] + '"><div class="acta-firma"><div class="muestra">' + (f.firma ? '<img src="' + esc(f.firma) + '" alt="Firma">' : 'Sin firma') + '</div>' +
+          '<button class="btn ghost" type="button" data-firmar="' + i + '">✍️ ' + (f.firma ? 'Volver a firmar' : 'Firmar') + '</button>' +
+          (f.firma ? '<button class="btn ghost" type="button" data-sinfirma="' + i + '" title="Borrar la firma">🗑</button>' : '') + '</div></td>'
+        : '<td data-lbl="' + c[1] + '"><input class="input" type="' + (c[2] || 'text') + '" data-tabla="' + t + '" data-i="' + i + '" data-k="' + c[0] + '" value="' + esc(f[c[0]]) + '"></td>').join('') +
         '<td><button type="button" class="x no-print" title="Quitar fila" data-quitar="' + t + '" data-i="' + i + '">✕</button></td></tr>').join('') +
       '</tbody></table><div class="acta-fila-acc no-print"><button class="btn ghost acta-ia" type="button" data-agregar="' + t + '">' + cfg.boton + '</button></div>';
   }
@@ -8358,13 +8373,60 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     if (b.dataset.agregar) { lista(b.dataset.agregar).push(TABLAS[b.dataset.agregar].nueva()); pintarTabla(b.dataset.agregar); guardar(); }
     else if (b.dataset.quitar) { lista(b.dataset.quitar).splice(+b.dataset.i, 1); pintarTabla(b.dataset.quitar); guardar(); }
     else if (b.dataset.ia) mejorar(b.dataset.ia, b);
+    else if (b.dataset.firmar) firmar(+b.dataset.firmar);
+    else if (b.dataset.sinfirma) { if (confirm('¿Borrar esta firma?')) { acta.firmas[+b.dataset.sinfirma].firma = ''; pintarTabla('firmas'); guardar(); } }
   });
+
+  /* ---------- ✍️ Firmar con el dedo o el mouse ---------- */
+  function firmar(i) {
+    const f = acta.firmas[i]; if (!f) return;
+    const m = document.createElement('div');
+    m.className = 'acta-pad'; m.setAttribute('role', 'dialog');
+    m.innerHTML = '<div class="caja"><h3>✍️ Firma' + (f.nombre ? ' de ' + esc(f.nombre) : '') + '</h3><p>Firma dentro del recuadro con el dedo, el lápiz o el mouse.</p>' +
+      '<canvas></canvas><div class="acc"><button class="btn ghost" type="button" data-p="limpiar">↺ Limpiar</button>' +
+      '<button class="btn ghost" type="button" data-p="cancelar">Cancelar</button><button class="btn primary" type="button" data-p="ok">✅ Guardar firma</button></div></div>';
+    document.body.appendChild(m);
+    const cv = m.querySelector('canvas'), dpr = Math.max(1, window.devicePixelRatio || 1);
+    cv.width = Math.round(cv.clientWidth * dpr); cv.height = Math.round(cv.clientHeight * dpr);
+    const g = cv.getContext('2d');
+    g.scale(dpr, dpr); g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0B1F4D';
+    let trazando = false, hay = false, ult = null;
+    const pos = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    cv.addEventListener('pointerdown', e => { e.preventDefault(); trazando = true; ult = pos(e); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+      g.beginPath(); g.arc(ult.x, ult.y, 1.1, 0, Math.PI * 2); g.fillStyle = g.strokeStyle; g.fill(); hay = true; });
+    cv.addEventListener('pointermove', e => { if (!trazando) return; e.preventDefault(); const p = pos(e);
+      g.beginPath(); g.moveTo(ult.x, ult.y); g.lineTo(p.x, p.y); g.stroke(); ult = p; hay = true; });
+    const fin = () => { trazando = false; };
+    cv.addEventListener('pointerup', fin); cv.addEventListener('pointercancel', fin); cv.addEventListener('pointerleave', fin);
+    m.addEventListener('click', e => {
+      const b = e.target.closest('[data-p]'); if (!b) return;
+      if (b.dataset.p === 'limpiar') { g.clearRect(0, 0, cv.width, cv.height); hay = false; return; }
+      if (b.dataset.p === 'ok') {
+        if (!hay) { alert('Primero firma en el recuadro.'); return; }
+        f.firma = recortar(cv); pintarTabla('firmas'); guardar();
+      }
+      m.remove();
+    });
+  }
+  // Recorta el espacio en blanco alrededor de la firma y la deja en PNG transparente
+  function recortar(cv) {
+    const g = cv.getContext('2d'), W = cv.width, H = cv.height, d = g.getImageData(0, 0, W, H).data;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return cv.toDataURL('image/png');
+    const m = 8; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(W - 1, x1 + m); y1 = Math.min(H - 1, y1 + m);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, k = Math.min(1, 600 / w, 200 / h);
+    const o = document.createElement('canvas'); o.width = Math.max(1, Math.round(w * k)); o.height = Math.max(1, Math.round(h * k));
+    o.getContext('2d').drawImage(cv, x0, y0, w, h, 0, 0, o.width, o.height);
+    return o.toDataURL('image/png');
+  }
   $('actaAdvDef').onclick = () => { acta.advertencia = ADVERTENCIA; pintarCampos(); guardar(); };
   $('actaFormatoDef').onclick = () => { if (!confirm('¿Volver al código, vigencia, revisó, aprobó y control de versiones originales del formato?')) return; formato = JSON.parse(JSON.stringify(FORMATO_DEF)); pintarCampos(); pintarTabla('versiones'); guardar(); };
   $('actaFirmasDeAsist').onclick = () => {
     const a = acta.asistentes.filter(x => x.nombre.trim());
     if (!a.length) { estado('Primero escribe los asistentes.', true); return; }
-    acta.firmas = a.map(x => ({ nombre: x.nombre, cargo: x.cargo })); pintarTabla('firmas'); guardar();
+    const antes = {}; acta.firmas.forEach(x => { if (x.firma && x.nombre) antes[x.nombre.trim().toLowerCase()] = x.firma; });
+    acta.firmas = a.map(x => ({ nombre: x.nombre, cargo: x.cargo, firma: antes[x.nombre.trim().toLowerCase()] || '' })); pintarTabla('firmas'); guardar();
   };
   $('actaNueva').onclick = () => {
     if (!confirm('¿Empezar un acta nueva? Se borra lo escrito en esta (descárgala antes si la necesitas). Los datos del formato se conservan.')) return;
@@ -8400,7 +8462,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
       '<table class="bloque"><tr><td colspan="4" class="sec">5. COMPROMISOS</td></tr><tr><td class="sec" style="width:34%">TAREA</td><td class="sec">RESPONSABLE</td><td class="sec" style="width:17%">FECHA DE CUMPLIMIENTO</td><td class="sec" style="width:17%">FECHA DE SEGUIMIENTO</td></tr>' +
       a.compromisos.map(x => '<tr><td style="height:38px">' + t(x.tarea) + '</td><td>' + t(x.responsable) + '</td><td>' + t(fecha(x.fCumpl)) + '</td><td>' + t(fecha(x.fSeg)) + '</td></tr>').join('') + '</table>' +
       '<table class="bloque"><tr><td colspan="3" class="sec">6. FIRMAS</td></tr><tr><td class="sec" style="width:34%">NOMBRE</td><td class="sec">CARGO</td><td class="sec" style="width:27%">FIRMA</td></tr>' +
-      a.firmas.map(x => '<tr><td style="height:38px">' + t(x.nombre) + '</td><td>' + t(x.cargo) + '</td><td></td></tr>').join('') + '</table>' +
+      a.firmas.map(x => '<tr><td style="height:48px;vertical-align:middle">' + t(x.nombre) + '</td><td style="vertical-align:middle">' + t(x.cargo) + '</td><td style="vertical-align:middle;padding:2px 4px">' +
+        (x.firma ? '<img class="firma-img" src="' + esc(x.firma) + '" alt="">' : '') + '</td></tr>').join('') + '</table>' +
       '<table class="bloque" style="width:100%"><tr><td class="sec" style="width:26%;text-align:left">ACTA ELABORADA POR</td><td>' + t(a.elaboro.nombre) + '</td><td class="sec" style="width:15%;text-align:left">CARGO</td><td>' + t(a.elaboro.cargo) + '</td></tr></table>' + pie();
     const p3 = encabezado() + '<table class="bloque ver"><tr><td colspan="4" style="text-align:center;font-weight:700">CONTROL DE VERSIONES DEL DOCUMENTO</td></tr>' +
       '<tr><th style="width:15%">VERSIÓN</th><th style="width:17%">FECHA</th><th style="width:20%">RESPONSABLE</th><th>MODIFICACIÓN</th></tr>' +
@@ -8540,6 +8603,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     const pieX = tabla([4819, 4819], [fila([c(4819, par(b('REVISÓ:\n', { sz: 17 }) + run(formato.revisoNombre + '\n', { sz: 17 }) + b(formato.revisoCargo, { sz: 17 }), { jc: 'center' })),
       c(4819, par(b('APROBÓ:\n', { sz: 17 }) + run(formato.aproboNombre + '\n', { sz: 17 }) + b(formato.aproboCargo, { sz: 17 }), { jc: 'center' }))]),
       fila([c(9638, par(b('COPIA CONTROLADA', { sz: 17 }), { jc: 'center' }), { span: 2 })])], { color: '000000' });
+    // firmas dibujadas → imágenes dentro de la celda FIRMA
+    const firmasPng = await Promise.all(acta.firmas.map(x => x.firma ? aPng(x.firma, 1450000, 430000) : null));
     const a = acta, sep = par('', { after: 200 }), salto = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
     const T = (cols, filasX) => tabla(cols, filasX, { color: '000000' });
     let cuerpo = par(b('ACTA NÚMERO: ') + r(a.numero), { after: 160 });
@@ -8559,7 +8624,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     cuerpo += T([3300, 2500, 1919, 1919], [fila([cab(9638, '5. COMPROMISOS', { span: 4 })]), fila([cab(3300, 'TAREA'), cab(2500, 'RESPONSABLE'), cab(1919, 'FECHA DE CUMPLIMIENTO'), cab(1919, 'FECHA DE SEGUIMIENTO')])]
       .concat(a.compromisos.map(x => fila([c(3300, par(r(x.tarea))), c(2500, par(r(x.responsable))), c(1919, par(r(fecha(x.fCumpl)))), c(1919, par(r(fecha(x.fSeg))))], { alto: 520 })))) + sep;
     cuerpo += T([3300, 3700, 2638], [fila([cab(9638, '6. FIRMAS', { span: 3 })]), fila([cab(3300, 'NOMBRE'), cab(3700, 'CARGO'), cab(2638, 'FIRMA')])]
-      .concat(a.firmas.map(x => fila([c(3300, par(r(x.nombre))), c(3700, par(r(x.cargo))), c(2638, par(''))], { alto: 560 })))) + sep;
+      .concat(a.firmas.map((x, i) => fila([c(3300, par(r(x.nombre)), { v: 'center' }), c(3700, par(r(x.cargo)), { v: 'center' }),
+        c(2638, par(firmasPng[i] ? imagen('rIdFirma' + i, firmasPng[i], 100 + i, 'Firma' + (i + 1)) : '', { jc: 'center' }), { v: 'center' })], { alto: 700 })))) + sep;
     cuerpo += T([2500, 2900, 1400, 2838], [fila([c(2500, par(b('ACTA ELABORADA POR')), { fill: AZUL }), c(2900, par(r(a.elaboro.nombre))), c(1400, par(b('CARGO')), { fill: AZUL }), c(2838, par(r(a.elaboro.cargo)))])]) + salto;
     cuerpo += T([1500, 1700, 2200, 4238], [fila([c(9638, par(b('CONTROL DE VERSIONES DEL DOCUMENTO'), { jc: 'center' }), { span: 4 })]),
       fila(['VERSIÓN', 'FECHA', 'RESPONSABLE', 'MODIFICACIÓN'].map((s, i) => c([1500, 1700, 2200, 4238][i], par(b(s, { color: 'FFFFFF' }), { jc: 'center' }), { fill: '002060' })))]
@@ -8575,7 +8641,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
         '<Override PartName="/word/header1.xml" ContentType="' + W + 'header+xml"/><Override PartName="/word/footer1.xml" ContentType="' + W + 'footer+xml"/></Types>' },
       { name: '_rels/.rels', data: rels(rel('rId1', 'officeDocument', 'word/document.xml')) },
       { name: 'word/document.xml', data: XML + '<w:document ' + NS + '><w:body>' + doc + '</w:body></w:document>' },
-      { name: 'word/_rels/document.xml.rels', data: rels(rel('rIdEstilos', 'styles', 'styles.xml') + rel('rIdEnc', 'header', 'header1.xml') + rel('rIdPie', 'footer', 'footer1.xml')) },
+      { name: 'word/_rels/document.xml.rels', data: rels(rel('rIdEstilos', 'styles', 'styles.xml') + rel('rIdEnc', 'header', 'header1.xml') + rel('rIdPie', 'footer', 'footer1.xml') +
+        firmasPng.map((f, i) => f ? rel('rIdFirma' + i, 'image', 'media/firma' + i + '.png') : '').join('')) },
       { name: 'word/header1.xml', data: XML + '<w:hdr ' + NS + '>' + enc + '</w:hdr>' },
       { name: 'word/_rels/header1.xml.rels', data: rels(lg ? rel('rIdLogo', 'image', 'media/logo.png') : '') },
       { name: 'word/footer1.xml', data: XML + '<w:ftr ' + NS + '>' + pieX + '</w:ftr>' },
@@ -8584,6 +8651,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
         '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>' }
     ];
     if (lg) archivos.push({ name: 'word/media/logo.png', data: lg.data });
+    firmasPng.forEach((f, i) => { if (f) archivos.push({ name: 'word/media/firma' + i + '.png', data: f.data }); });
     return zip(archivos);
   }
   async function descargar(tipo, boton) {
