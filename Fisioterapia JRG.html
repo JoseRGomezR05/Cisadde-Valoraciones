@@ -8220,7 +8220,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   }
   let acta = Object.assign(vacia(), leer(CLAVE) || {});
   let formato = Object.assign(JSON.parse(JSON.stringify(FORMATO_DEF)), leer(CLAVE_FORMATO) || {});
-  let tGuardar = null, tVista = null;
+  let tGuardar = null, tVista = null, tElab = null;
   function guardar() {
     clearTimeout(tGuardar);
     tGuardar = setTimeout(() => { try { localStorage.setItem(CLAVE, JSON.stringify(acta)); localStorage.setItem(CLAVE_FORMATO, JSON.stringify(formato)); } catch (e) {} }, 300);
@@ -8297,7 +8297,9 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     '<div class="card"><div class="card-head"><h3>5. Compromisos</h3></div><div data-t="compromisos"></div><div class="acta-fila-acc">' + iaBtn('compromisos', 'Parafrasear tareas con IA') + '</div></div>' +
     '<div class="card"><div class="card-head"><h3>6. Firmas</h3></div><div data-t="firmas"></div>' +
     '<div class="acta-fila-acc no-print"><button class="btn ghost acta-ia" type="button" id="actaFirmasDeAsist">👥 Usar los asistentes</button></div></div>' +
-    '<div class="card"><div class="card-head"><h3>Acta elaborada por</h3></div><div class="grid cols-2">' + campo('elaboro.nombre', 'Nombre') + campo('elaboro.cargo', 'Cargo') + '</div></div>' +
+    '<div class="card"><div class="card-head"><h3>Acta elaborada por</h3></div>' +
+    '<label class="field no-print"><span class="lbl">📝 Elegir de los asistentes</span><select class="input" id="actaElaboroSel"></select></label>' +
+    '<div class="grid cols-2">' + campo('elaboro.nombre', 'Nombre') + campo('elaboro.cargo', 'Cargo') + '</div></div>' +
     '<div class="card no-print"><details><summary style="cursor:pointer;font-weight:800;">⚙️ Datos del formato (código, vigencia, revisó, aprobó, control de versiones)</summary><div class="grid cols-2" style="margin-top:12px;">' +
     campo('f.codigo', 'Código') + campo('f.vigente', 'Vigente desde') + campo('f.revisoNombre', 'Revisó: nombre') + campo('f.revisoCargo', 'Revisó: cargo') +
     campo('f.aproboNombre', 'Aprobó: nombre') + campo('f.aproboCargo', 'Aprobó: cargo') + '</div><h4 style="margin:14px 0 4px;">Control de versiones</h4><div data-t="versiones"></div>' +
@@ -8312,11 +8314,38 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   /* ---------- Campos simples ---------- */
   function valor(ruta) { if (ruta.indexOf('f.') === 0) return formato[ruta.slice(2)]; const p = ruta.split('.'); return p.length > 1 ? acta[p[0]][p[1]] : acta[ruta]; }
   function poner(ruta, v) { if (ruta.indexOf('f.') === 0) { formato[ruta.slice(2)] = v; return; } const p = ruta.split('.'); if (p.length > 1) acta[p[0]][p[1]] = v; else acta[ruta] = v; }
-  function pintarCampos() { sec.querySelectorAll('[data-c]').forEach(el => { if (document.activeElement !== el) el.value = valor(el.dataset.c) || ''; }); }
+  function pintarCampos() { sec.querySelectorAll('[data-c]').forEach(el => { if (document.activeElement !== el) el.value = valor(el.dataset.c) || ''; }); pintarElaboro(); }
+
+  /* ---------- 📝 Quién elaboró el acta (se elige de los asistentes) ---------- */
+  const mismo = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const esElaboro = n => !!String(n || '').trim() && mismo(n, acta.elaboro && acta.elaboro.nombre);
+  function candidatos() {
+    const l = [], visto = {};
+    [].concat(acta.asistentes || [], acta.firmas || [], (acta.qr && acta.qr.participantes) || []).forEach(x => {
+      const n = String((x && x.nombre) || '').trim(), k = n.toLowerCase(); if (!n || visto[k]) return; visto[k] = 1; l.push({ nombre: n, cargo: String(x.cargo || '').trim() });
+    });
+    return l;
+  }
+  function pintarElaboro() {
+    const s = document.getElementById('actaElaboroSel'); if (!s) return;
+    const l = candidatos(), i = l.findIndex(x => esElaboro(x.nombre));
+    s.innerHTML = '<option value="">' + (l.length ? '— Elige quién elaboró el acta —' : 'Primero escribe los asistentes') + '</option>' +
+      l.map((x, k) => '<option value="' + k + '">' + esc(x.nombre + (x.cargo ? ' · ' + x.cargo : '')) + '</option>').join('');
+    s.value = i >= 0 ? String(i) : '';
+    s.onchange = () => { const x = l[+s.value]; if (s.value !== '' && x) elegirElaboro(x.nombre, x.cargo); };
+  }
+  function elegirElaboro(nombre, cargo) {
+    acta.elaboro = { nombre: nombre || '', cargo: cargo || '' };
+    pintarCampos(); pintarTabla('asistentes'); guardar(); if (typeof pintarQr === 'function') pintarQr();
+    estado('📝 ' + nombre + ' quedó como quien elaboró el acta.');
+  }
   sec.addEventListener('input', (e) => {
     const el = e.target;
     if (el.dataset.c) { poner(el.dataset.c, el.value); guardar(); }
-    else if (el.dataset.tabla) { const l = el.dataset.tabla === 'versiones' ? formato.versiones : acta[el.dataset.tabla]; l[+el.dataset.i][el.dataset.k] = el.value; guardar(); }
+    else if (el.dataset.tabla) { const l = el.dataset.tabla === 'versiones' ? formato.versiones : acta[el.dataset.tabla]; const fila = l[+el.dataset.i];
+      // si esa persona es la que elaboró el acta, se actualiza también abajo
+      if (el.dataset.tabla === 'asistentes' && esElaboro(fila.nombre)) { acta.elaboro[el.dataset.k] = el.value; pintarCampos(); }
+      fila[el.dataset.k] = el.value; guardar(); clearTimeout(tElab); tElab = setTimeout(pintarElaboro, 400); }
   });
 
   /* ---------- Tablas editables (agregar y quitar filas) ---------- */
@@ -8330,12 +8359,13 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   const lista = t => t === 'versiones' ? formato.versiones : acta[t];
   function pintarTabla(t) {
     const cfg = TABLAS[t], cont = sec.querySelector('[data-t="' + t + '"]'), l = lista(t);
-    cont.innerHTML = '<table class="acta-tabla' + (cfg.cols.length > 2 ? ' apilar' : '') + '"><thead><tr>' + cfg.cols.map(c => '<th>' + c[1] + '</th>').join('') + '<th></th></tr></thead><tbody>' +
+    cont.innerHTML = '<table class="acta-tabla' + (cfg.cols.length > 2 ? ' apilar' : '') + '"><thead><tr>' + cfg.cols.map(c => '<th>' + c[1] + '</th>').join('') + (t === 'asistentes' ? '<th></th>' : '') + '<th></th></tr></thead><tbody>' +
       l.map((f, i) => '<tr>' + cfg.cols.map(c => c[2] === 'firma'
         ? '<td data-lbl="' + c[1] + '"><div class="acta-firma"><div class="muestra">' + (f.firma ? '<img src="' + esc(f.firma) + '" alt="Firma">' : 'Sin firma') + '</div>' +
           '<button class="btn ghost" type="button" data-firmar="' + i + '">✍️ ' + (f.firma ? 'Volver a firmar' : 'Firmar') + '</button>' +
           (f.firma ? '<button class="btn ghost" type="button" data-sinfirma="' + i + '" title="Borrar la firma">🗑</button>' : '') + '</div></td>'
         : '<td data-lbl="' + c[1] + '"><input class="input" type="' + (c[2] || 'text') + '" data-tabla="' + t + '" data-i="' + i + '" data-k="' + c[0] + '" value="' + esc(f[c[0]]) + '"></td>').join('') +
+        (t === 'asistentes' ? '<td style="width:1%"><button type="button" class="btn ' + (esElaboro(f.nombre) ? 'primary' : 'ghost') + ' acta-ia no-print" data-elaboro="' + i + '" style="white-space:nowrap" title="Marcar como quien elaboró el acta">' + (esElaboro(f.nombre) ? '✅' : '📝') + ' Elaboró</button></td>' : '') +
         '<td><button type="button" class="x no-print" title="Quitar fila" data-quitar="' + t + '" data-i="' + i + '">✕</button></td></tr>').join('') +
       '</tbody></table><div class="acta-fila-acc no-print"><button class="btn ghost acta-ia" type="button" data-agregar="' + t + '">' + cfg.boton + '</button></div>';
   }
@@ -8346,6 +8376,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     else if (b.dataset.quitar) { lista(b.dataset.quitar).splice(+b.dataset.i, 1); pintarTabla(b.dataset.quitar); guardar(); }
     else if (b.dataset.ia) mejorar(b.dataset.ia, b);
     else if (b.dataset.firmar) firmar(+b.dataset.firmar);
+    else if (b.dataset.elaboro) { const x = acta.asistentes[+b.dataset.elaboro]; if (!String(x.nombre || '').trim()) { estado('Primero escribe el nombre de ese asistente.', true); return; } elegirElaboro(x.nombre.trim(), String(x.cargo || '').trim()); }
+    else if (b.dataset.qrelaboro) { const p = ((acta.qr && acta.qr.participantes) || []).find(x => x.pid === b.dataset.qrelaboro); if (p) elegirElaboro(p.nombre, p.cargo); }
     else if (b.dataset.sinfirma) { if (confirm('¿Borrar esta firma?')) { acta.firmas[+b.dataset.sinfirma].firma = ''; pintarTabla('firmas'); guardar(); } }
   });
 
@@ -8730,7 +8762,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     const l = q.participantes || [];
     const lista = l.length ? '<ul class="qr-lista">' + l.map(p => '<li><div style="flex:1;min-width:0"><span class="q-nom">' + esc(p.nombre) + '</span> <span class="q-dim">· ' + esc(p.cargo || (p.rol === 'familia' ? 'Familia' : 'Profesional')) + '</span>' +
       '<div class="q-dim">' + (p.aporte && p.aporte.trim() ? '📝 ' + esc(p.aporte.trim().slice(0, 90)) + (p.aporte.trim().length > 90 ? '…' : '') : 'Sin aporte todavía') + '</div></div>' +
-      (p.firma ? '<img src="' + esc(p.firma) + '" alt="Firma">' : '<span class="q-dim">sin firma</span>') + '</li>').join('') + '</ul>'
+      (p.firma ? '<img src="' + esc(p.firma) + '" alt="Firma">' : '<span class="q-dim">sin firma</span>') +
+      '<button type="button" class="btn ' + (esElaboro(p.nombre) ? 'primary' : 'ghost') + ' acta-ia" data-qrelaboro="' + esc(p.pid) + '" style="white-space:nowrap" title="Marcar como quien elaboró el acta">' + (esElaboro(p.nombre) ? '✅' : '📝') + ' Elaboró</button></li>').join('') + '</ul>'
       : '<p class="tag-note">Todavía nadie ha entrado. Pídeles que escaneen el código.</p>';
     c.innerHTML = q.abierta
       ? '<div class="qr-grid"><div><div class="qr-caja" id="qrDibujo">QR…</div></div><div>' +
@@ -8796,7 +8829,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
       else if (nuevo) acta.desarrollo = d.trim() ? d.replace(/\s+$/, '') + '\n\n' + nuevo : nuevo;
       q.aportes[p.pid] = nuevo; cDes = true;
     });
-    if (cTablas) { pintarTabla('asistentes'); pintarTabla('firmas'); }
+    if (cTablas) { pintarTabla('asistentes'); pintarTabla('firmas'); pintarElaboro(); }
     if (cDes) pintarCampos();
     guardar(); pintarQr();
     if (!q.abierta) clearInterval(tQr);
