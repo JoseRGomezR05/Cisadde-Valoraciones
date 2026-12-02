@@ -8845,6 +8845,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
 
   function pintarTodo() { pintarCampos(); pintarTablas(); pintarVista(); }
   pintarTodo();
+  // Desde la tarjeta "Acta de reunión" de Inicio (…?vista=acta) se abre directo aquí
+  try { if (new URLSearchParams(location.search).get('vista') === 'acta') setTimeout(() => nav.click(), 300); } catch (e) {}
   // 🎤 dictado en el objetivo y el desarrollo
   const conDictado = () => { if (window.CISADDE_DICTADO) sec.querySelectorAll('textarea[data-c="objetivo"], textarea[data-c="desarrollo"]').forEach(x => { if (!x.dataset.dictado) window.CISADDE_DICTADO.preparar(x); }); };
   conDictado(); setTimeout(conDictado, 0);
