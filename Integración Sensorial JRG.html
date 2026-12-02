@@ -169,7 +169,8 @@
       var nombre = String(o.filename || 'archivo');
       descargarAqui(blob, nombre);
       return enBase64(blob).then(function (b64) {
-        return pedir('guardar', { nombre: nombre, mime: blob.type || 'application/octet-stream', base64: b64, meta: datosPaciente() });
+        // meta propia (p. ej. el Acta de reunión, que no es de un paciente) o los datos del niño/a abierto
+        return pedir('guardar', { nombre: nombre, mime: blob.type || 'application/octet-stream', base64: b64, meta: o.meta || datosPaciente() });
       });
     }
   };
@@ -6708,7 +6709,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   const x = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
   function run(t, o) {
     o = o || {};
-    let pr = (o.b ? '<w:b/><w:bCs/>' : '') + (o.color ? '<w:color w:val="' + o.color + '"/>' : '') + (o.sz ? '<w:sz w:val="' + o.sz + '"/><w:szCs w:val="' + o.sz + '"/>' : '');
+    let pr = (o.b ? '<w:b/><w:bCs/>' : '') + (o.i ? '<w:i/><w:iCs/>' : '') + (o.color ? '<w:color w:val="' + o.color + '"/>' : '') + (o.sz ? '<w:sz w:val="' + o.sz + '"/><w:szCs w:val="' + o.sz + '"/>' : '');
     pr = pr ? '<w:rPr>' + pr + '</w:rPr>' : '';
     return String(t).split('\n').map((s, i) => (i ? '<w:r>' + pr + '<w:br/></w:r>' : '') + '<w:r>' + pr + '<w:t xml:space="preserve">' + x(s) + '</w:t></w:r>').join('');
   }
@@ -6721,7 +6722,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   }
   function celda(w, cont, o) {
     o = o || {};
-    let pr = '<w:tcW w:w="' + w + '" w:type="dxa"/>' + (o.span ? '<w:gridSpan w:val="' + o.span + '"/>' : '') + (o.v ? '<w:vAlign w:val="' + o.v + '"/>' : '');
+    let pr = '<w:tcW w:w="' + w + '" w:type="dxa"/>' + (o.span ? '<w:gridSpan w:val="' + o.span + '"/>' : '') + (o.vmerge ? '<w:vMerge' + (o.vmerge === 'inicio' ? ' w:val="restart"' : '') + '/>' : '') +
+      (o.fill ? '<w:shd w:val="clear" w:color="auto" w:fill="' + o.fill + '"/>' : '') + (o.v ? '<w:vAlign w:val="' + o.v + '"/>' : '');
     return '<w:tc><w:tcPr>' + pr + '</w:tcPr>' + (cont || par('')) + '</w:tc>';
   }
   const fila = (celdas, o) => '<w:tr>' + (o && o.alto ? '<w:trPr><w:cantSplit/><w:trHeight w:val="' + o.alto + '"/></w:trPr>' : '<w:trPr><w:cantSplit/></w:trPr>') + celdas.join('') + '</w:tr>';
@@ -6886,7 +6888,9 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   };
   window.CISADDE_EVOL_DOCX = crearWordEvoluciones; // para pruebas
   // Lo usa el Informe mensual (herramientas/informe-mensual.js) para su Word.
-  window.CISADDE_DOC = { crear: crearDocCisadde, guardar: guardarArchivo, run: run, par: par, datos: datosClinicos, slug: slug, AZUL: AZUL };
+  window.CISADDE_DOC = { crear: crearDocCisadde, guardar: guardarArchivo, run: run, par: par, datos: datosClinicos, slug: slug, AZUL: AZUL,
+    // piezas sueltas para documentos con formato propio (p. ej. el Acta de reunión)
+    piezas: { x: x, run: run, par: par, celda: celda, fila: fila, tabla: tabla, imagen: imagen, aPng: aPng, zip: zip, NS: NS, XML: XML } };
 
   pintar();
 })();
@@ -8272,5 +8276,406 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
 })();
 </script>
 <!-- FORMULARIO-FAMILIA:FIN -->
+<!-- ACTA:INICIO -->
+<script>
+/* =====================================================================
+   📝 ACTA DE REUNIÓN (formato R-SGM-002)
+   Sección del menú en los 6 formatos. Todo se edita: datos, objetivo,
+   asistentes, advertencia, orden del día, desarrollo y conclusiones,
+   compromisos, firmas, quién elabora y los datos del formato (código,
+   vigencia, revisó, aprobó, control de versiones).
+   ✨ La IA parafrasea cada parte (o todo junto, también antes de descargar).
+   Se descarga en PDF y en Word con el mismo diseño del formato impreso.
+   El acta NO es de un paciente: se guarda aparte en este equipo
+   (cisadde.acta) y se comparte entre los 6 formatos.
+   Fuente: herramientas/acta.js → node herramientas/insertar-acta.js
+   ===================================================================== */
+(function () {
+  if (typeof views === 'undefined' || typeof titles === 'undefined' || typeof goto !== 'function' || document.getElementById('view-acta')) return;
+  const CLAVE = 'cisadde.acta', CLAVE_FORMATO = 'cisadde.acta.formato';
+  const ADVERTENCIA = 'ADVERTENCIA DE CONFIDENCIALIDAD EN ACTAS DE REUNIÓN: Antes de dar lectura al orden del día de la presente reunión, se advirtió a los en ella participantes que, si dentro los asuntos tratados en la presente sesión se relaciona información referida a datos personales, la misma no podrá ser divulgada y solo puede ser accedida por quienes en desarrollo de sus competencias laborales se encuentren facultados para ello, debiéndose asegurar su confidencialidad. De ser necesaria la reproducción del acta que recoge esta sesión, se utilizará la anonimización del titular que en particular hubiere sido mencionado (no referir el titular), salvo que se trate de orden judicial o administrativa.';
+  const FORMATO_DEF = { codigo: 'R-SGM-002', vigente: '01/09/2021', revisoNombre: 'YOHANA MOGOLLON', revisoCargo: 'COORDINADOR DE CALIDAD',
+    aproboNombre: 'OSCAR ORTEGA', aproboCargo: 'SUBGERENTE RIESGOS EN SALUD',
+    versiones: [{ version: '01', fecha: '01/09/2021', responsable: 'Coordinador de calidad', modificacion: 'Primera edición del documento.' }] };
+  const filas = (n, f) => Array.from({ length: n }, f);
+  const hoy = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+  const leer = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+  function vacia(numero) {
+    return { numero: numero || '', fecha: hoy(), ciudad: '', lugar: '', horaIni: '', horaFin: '', objetivo: '',
+      asistentes: filas(3, () => ({ nombre: '', cargo: '' })), advertencia: ADVERTENCIA, temas: filas(4, () => ({ tema: '', responsable: '' })),
+      desarrollo: '', compromisos: filas(4, () => ({ tarea: '', responsable: '', fCumpl: '', fSeg: '' })), firmas: filas(3, () => ({ nombre: '', cargo: '' })),
+      elaboro: { nombre: '', cargo: '' }, mejorada: false };
+  }
+  let acta = Object.assign(vacia(), leer(CLAVE) || {});
+  let formato = Object.assign(JSON.parse(JSON.stringify(FORMATO_DEF)), leer(CLAVE_FORMATO) || {});
+  let tGuardar = null, tVista = null;
+  function guardar() {
+    clearTimeout(tGuardar);
+    tGuardar = setTimeout(() => { try { localStorage.setItem(CLAVE, JSON.stringify(acta)); localStorage.setItem(CLAVE_FORMATO, JSON.stringify(formato)); } catch (e) {} }, 300);
+    clearTimeout(tVista); tVista = setTimeout(pintarVista, 350);
+  }
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fecha = iso => { if (!iso) return ''; const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? m[3] + '/' + m[2] + '/' + m[1] : iso; };
+  const hora = h => { if (!h) return ''; const [H, M] = h.split(':').map(Number); if (isNaN(H)) return h; return ((H % 12) || 12) + ':' + String(M || 0).padStart(2, '0') + (H < 12 ? ' a. m.' : ' p. m.'); };
+
+  /* ---------- Estilos ---------- */
+  const css = document.createElement('style');
+  css.textContent =
+    '.acta-tabla{width:100%;border-collapse:collapse;margin-top:6px}.acta-tabla th{font-size:12px;text-align:left;color:var(--text-dim);padding:4px 6px}' +
+    '.acta-tabla td{padding:4px}.acta-tabla input{width:100%;box-sizing:border-box}.acta-tabla .x{border:0;background:none;color:var(--red,#B42318);font-size:16px;cursor:pointer;padding:4px 6px}' +
+    '.acta-fila-acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.acta-ia{font-size:12.5px;padding:5px 10px}' +
+    '.acta-vista{overflow:auto;background:#E9EEF2;border-radius:12px;padding:12px}.acta-vista .escala{transform-origin:top left}' +
+    // Hoja A4 (794 × 1123 px) igual al formato impreso
+    '.acta-pag{width:794px;min-height:1123px;box-sizing:border-box;background:#fff;color:#000;padding:38px 46px 40px;margin:0 auto 14px;display:flex;flex-direction:column;font:12.5px/1.35 Verdana,Arial,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.15)}' +
+    '.acta-pag table{width:100%;border-collapse:collapse}.acta-pag td,.acta-pag th{border:1px solid #000;padding:5px 7px;vertical-align:top;text-align:left}' +
+    '.acta-pag .enc td{vertical-align:middle;text-align:center}.acta-pag .enc img{width:108px}.acta-pag .enc .t{font-weight:700;font-size:13.5px}.acta-pag .enc .c{font-size:12px}' +
+    '.acta-pag .sec{background:#B8CCE4;font-weight:700;text-align:center}.acta-pag .lbl{font-weight:700;width:30%}' +
+    '.acta-pag .num{font-weight:700;margin:16px 0 8px}.acta-pag .bloque{margin-top:22px}.acta-pag .adv{font-style:italic;text-align:justify;margin:24px 18px 0}' +
+    '.acta-pag .alto td{height:30px}.acta-pag .texto{white-space:pre-wrap;text-align:justify}' +
+    '.acta-pag .pie{margin-top:auto;padding-top:24px}.acta-pag .pie td{text-align:center;font-size:11.5px;vertical-align:middle;padding:3px}' +
+    '.acta-pag .ver th{background:#002060;color:#fff;text-align:center}.acta-pag .ver td{text-align:center}.acta-pag .ver td:last-child{text-align:left}' +
+    '@media print{#view-acta .no-print{display:none!important}}';
+  document.head.appendChild(css);
+
+  /* ---------- Menú y vista ---------- */
+  const nav = document.createElement('a');
+  nav.className = 'nav-item'; nav.dataset.view = 'acta';
+  nav.innerHTML = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M9.5 12h5M9.5 15.5h5M9.5 19h3"/></svg> Acta de reunión';
+  const despues = document.querySelector('.nav-item[data-view="mensual"]') || document.querySelector('.nav-item[data-view="evol"]') || document.querySelector('.nav-item[data-view="informe"]');
+  if (despues) despues.after(nav);
+  nav.addEventListener('click', () => { goto('acta'); pintarVista(); });
+  views.push('acta');
+  titles.acta = ['Acta de reunión', '· Formato R-SGM-002'];
+
+  const campo = (id, lbl, tipo, extra) => '<label class="field"><span class="lbl">' + lbl + '</span><input class="input" data-c="' + id + '" type="' + (tipo || 'text') + '" ' + (extra || '') + '></label>';
+  const iaBtn = (que, txt) => '<button class="btn ghost acta-ia no-print" type="button" data-ia="' + que + '">✨ ' + (txt || 'Parafrasear con IA') + '</button>';
+  const sec = document.createElement('section');
+  sec.className = 'view'; sec.id = 'view-acta'; sec.hidden = true;
+  sec.innerHTML =
+    '<div class="page-head"><div><h2>Acta de reunión</h2><p>Formato R-SGM-002. Llena cada parte, mejórala con IA si quieres y descárgala en PDF o en Word con el formato del centro.</p></div>' +
+    '<div class="btn-row no-print"><button class="btn primary" type="button" id="actaIaTodo">✨ Mejorar todo con IA</button>' +
+    '<button class="btn dark" type="button" id="actaPdf">⬇️ PDF</button><button class="btn dark" type="button" id="actaWord">⬇️ Word</button>' +
+    '<button class="btn ghost" type="button" id="actaCopiar">📋 Copiar texto</button><button class="btn ghost" type="button" id="actaNueva">🆕 Nueva acta</button></div></div>' +
+    '<p class="tag-note" id="actaEstado" style="margin-bottom:14px;display:none;"></p>' +
+    '<div class="card"><div class="card-head"><h3>Datos de la reunión</h3></div><div class="grid cols-3">' +
+    campo('numero', 'Acta número') + campo('fecha', 'Fecha', 'date') + campo('ciudad', 'Ciudad') + campo('lugar', 'Lugar de reunión') +
+    campo('horaIni', 'Hora inicio', 'time') + campo('horaFin', 'Hora fin', 'time') + '</div></div>' +
+    '<div class="card"><div class="card-head"><h3>1. Objetivo(s) de la reunión</h3></div><label class="field"><span class="lbl">Objetivo</span>' +
+    '<textarea class="input" data-c="objetivo" style="min-height:90px;" placeholder="¿Para qué es la reunión?"></textarea></label><div class="acta-fila-acc">' + iaBtn('objetivo') + '</div></div>' +
+    '<div class="card"><div class="card-head"><h3>2. Asistentes a la reunión</h3></div><div data-t="asistentes"></div></div>' +
+    '<div class="card"><div class="card-head"><h3>Advertencia de confidencialidad</h3><span class="sub">Texto del formato; puedes ajustarlo</span></div>' +
+    '<textarea class="input" data-c="advertencia" style="min-height:110px;font-style:italic;"></textarea>' +
+    '<div class="acta-fila-acc no-print"><button class="btn ghost acta-ia" type="button" id="actaAdvDef">↺ Texto original</button></div></div>' +
+    '<div class="card"><div class="card-head"><h3>3. Orden del día: temas a tratar</h3></div><div data-t="temas"></div><div class="acta-fila-acc">' + iaBtn('temas', 'Parafrasear temas con IA') + '</div></div>' +
+    '<div class="card"><div class="card-head"><h3>4. Desarrollo de la reunión y conclusiones</h3></div><label class="field"><span class="lbl">Desarrollo y conclusiones</span>' +
+    '<textarea class="input" data-c="desarrollo" id="actaDesarrollo" style="min-height:220px;line-height:1.55;" placeholder="Lo que se trató en la reunión y las conclusiones…"></textarea></label>' +
+    '<div class="acta-fila-acc">' + iaBtn('desarrollo') + '</div></div>' +
+    '<div class="card"><div class="card-head"><h3>5. Compromisos</h3></div><div data-t="compromisos"></div><div class="acta-fila-acc">' + iaBtn('compromisos', 'Parafrasear tareas con IA') + '</div></div>' +
+    '<div class="card"><div class="card-head"><h3>6. Firmas</h3></div><div data-t="firmas"></div>' +
+    '<div class="acta-fila-acc no-print"><button class="btn ghost acta-ia" type="button" id="actaFirmasDeAsist">👥 Usar los asistentes</button></div></div>' +
+    '<div class="card"><div class="card-head"><h3>Acta elaborada por</h3></div><div class="grid cols-2">' + campo('elaboro.nombre', 'Nombre') + campo('elaboro.cargo', 'Cargo') + '</div></div>' +
+    '<div class="card no-print"><details><summary style="cursor:pointer;font-weight:800;">⚙️ Datos del formato (código, vigencia, revisó, aprobó, control de versiones)</summary><div class="grid cols-2" style="margin-top:12px;">' +
+    campo('f.codigo', 'Código') + campo('f.vigente', 'Vigente desde') + campo('f.revisoNombre', 'Revisó: nombre') + campo('f.revisoCargo', 'Revisó: cargo') +
+    campo('f.aproboNombre', 'Aprobó: nombre') + campo('f.aproboCargo', 'Aprobó: cargo') + '</div><h4 style="margin:14px 0 4px;">Control de versiones</h4><div data-t="versiones"></div>' +
+    '<div class="acta-fila-acc"><button class="btn ghost acta-ia" type="button" id="actaFormatoDef">↺ Volver a los datos originales del formato</button></div></details></div>' +
+    '<div class="card"><div class="card-head"><h3>Vista previa</h3><span class="sub">Así sale en el PDF y en el Word</span></div><div class="acta-vista"><div class="escala" id="actaVista"></div></div></div>';
+  const anterior = document.getElementById('view-mensual') || document.getElementById('view-evol') || document.getElementById('view-informe');
+  anterior.after(sec);
+
+  const $ = (id) => document.getElementById(id);
+  const estado = (t, error) => { const e = $('actaEstado'); e.textContent = t || ''; e.style.display = t ? '' : 'none'; e.style.color = error ? '#B42318' : ''; };
+
+  /* ---------- Campos simples ---------- */
+  function valor(ruta) { if (ruta.indexOf('f.') === 0) return formato[ruta.slice(2)]; const p = ruta.split('.'); return p.length > 1 ? acta[p[0]][p[1]] : acta[ruta]; }
+  function poner(ruta, v) { if (ruta.indexOf('f.') === 0) { formato[ruta.slice(2)] = v; return; } const p = ruta.split('.'); if (p.length > 1) acta[p[0]][p[1]] = v; else acta[ruta] = v; }
+  function pintarCampos() { sec.querySelectorAll('[data-c]').forEach(el => { if (document.activeElement !== el) el.value = valor(el.dataset.c) || ''; }); }
+  sec.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.dataset.c) { poner(el.dataset.c, el.value); guardar(); }
+    else if (el.dataset.tabla) { const l = el.dataset.tabla === 'versiones' ? formato.versiones : acta[el.dataset.tabla]; l[+el.dataset.i][el.dataset.k] = el.value; guardar(); }
+  });
+
+  /* ---------- Tablas editables (agregar y quitar filas) ---------- */
+  const TABLAS = {
+    asistentes: { cols: [['nombre', 'Nombre'], ['cargo', 'Cargo']], nueva: () => ({ nombre: '', cargo: '' }), boton: '➕ Agregar asistente' },
+    temas: { cols: [['tema', 'Tema'], ['responsable', 'Responsable']], nueva: () => ({ tema: '', responsable: '' }), boton: '➕ Agregar tema' },
+    compromisos: { cols: [['tarea', 'Tarea'], ['responsable', 'Responsable'], ['fCumpl', 'Fecha de cumplimiento', 'date'], ['fSeg', 'Fecha de seguimiento', 'date']], nueva: () => ({ tarea: '', responsable: '', fCumpl: '', fSeg: '' }), boton: '➕ Agregar compromiso' },
+    firmas: { cols: [['nombre', 'Nombre'], ['cargo', 'Cargo']], nueva: () => ({ nombre: '', cargo: '' }), boton: '➕ Agregar firma' },
+    versiones: { cols: [['version', 'Versión'], ['fecha', 'Fecha'], ['responsable', 'Responsable'], ['modificacion', 'Modificación']], nueva: () => ({ version: '', fecha: '', responsable: '', modificacion: '' }), boton: '➕ Agregar versión' }
+  };
+  const lista = t => t === 'versiones' ? formato.versiones : acta[t];
+  function pintarTabla(t) {
+    const cfg = TABLAS[t], cont = sec.querySelector('[data-t="' + t + '"]'), l = lista(t);
+    cont.innerHTML = '<table class="acta-tabla"><thead><tr>' + cfg.cols.map(c => '<th>' + c[1] + '</th>').join('') + '<th></th></tr></thead><tbody>' +
+      l.map((f, i) => '<tr>' + cfg.cols.map(c => '<td><input class="input" type="' + (c[2] || 'text') + '" data-tabla="' + t + '" data-i="' + i + '" data-k="' + c[0] + '" value="' + esc(f[c[0]]) + '"></td>').join('') +
+        '<td><button type="button" class="x no-print" title="Quitar fila" data-quitar="' + t + '" data-i="' + i + '">✕</button></td></tr>').join('') +
+      '</tbody></table><div class="acta-fila-acc no-print"><button class="btn ghost acta-ia" type="button" data-agregar="' + t + '">' + cfg.boton + '</button></div>';
+  }
+  function pintarTablas() { Object.keys(TABLAS).forEach(pintarTabla); }
+  sec.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('button'); if (!b) return;
+    if (b.dataset.agregar) { lista(b.dataset.agregar).push(TABLAS[b.dataset.agregar].nueva()); pintarTabla(b.dataset.agregar); guardar(); }
+    else if (b.dataset.quitar) { lista(b.dataset.quitar).splice(+b.dataset.i, 1); pintarTabla(b.dataset.quitar); guardar(); }
+    else if (b.dataset.ia) mejorar(b.dataset.ia, b);
+  });
+  $('actaAdvDef').onclick = () => { acta.advertencia = ADVERTENCIA; pintarCampos(); guardar(); };
+  $('actaFormatoDef').onclick = () => { if (!confirm('¿Volver al código, vigencia, revisó, aprobó y control de versiones originales del formato?')) return; formato = JSON.parse(JSON.stringify(FORMATO_DEF)); pintarCampos(); pintarTabla('versiones'); guardar(); };
+  $('actaFirmasDeAsist').onclick = () => {
+    const a = acta.asistentes.filter(x => x.nombre.trim());
+    if (!a.length) { estado('Primero escribe los asistentes.', true); return; }
+    acta.firmas = a.map(x => ({ nombre: x.nombre, cargo: x.cargo })); pintarTabla('firmas'); guardar();
+  };
+  $('actaNueva').onclick = () => {
+    if (!confirm('¿Empezar un acta nueva? Se borra lo escrito en esta (descárgala antes si la necesitas). Los datos del formato se conservan.')) return;
+    const n = parseInt(acta.numero, 10);
+    acta = vacia(isNaN(n) ? '' : String(n + 1)); guardar(); pintarTodo(); estado('🆕 Acta nueva' + (acta.numero ? ' número ' + acta.numero : '') + '.');
+  };
+
+  /* ---------- Hoja igual al formato (vista previa y PDF) ---------- */
+  const logo = () => window.CISADDE_LOGO || (typeof LOGO_SRC !== 'undefined' ? LOGO_SRC : '');
+  const t = s => esc(s || '');
+  function encabezado() {
+    return '<table class="enc"><tr><td style="width:24%">' + (logo() ? '<img src="' + logo() + '" alt="CISADDE">' : '<b>CISADDE</b>') + '</td>' +
+      '<td class="t">ACTA DE REUNIÓN</td><td class="c" style="width:22%"><b>CÓDIGO:</b><br>' + t(formato.codigo) + '<br><b>Vigente desde:</b><br>' + t(formato.vigente) + '</td></tr></table>';
+  }
+  function pie() {
+    return '<div class="pie"><table><tr><td><b>REVISÓ:</b><br>' + t(formato.revisoNombre) + '<br><b>' + t(formato.revisoCargo) + '</b></td>' +
+      '<td><b>APROBÓ:</b><br>' + t(formato.aproboNombre) + '<br><b>' + t(formato.aproboCargo) + '</b></td></tr><tr><td colspan="2"><b>COPIA CONTROLADA</b></td></tr></table></div>';
+  }
+  function hojas() {
+    const a = acta;
+    const p1 = encabezado() + '<p class="num">ACTA NÚMERO: ' + t(a.numero) + '</p>' +
+      '<table><tr><td class="sec" style="width:52%">1. OBJETIVO (S) DE LA REUNIÓN</td><td class="lbl">Fecha</td><td>' + t(fecha(a.fecha)) + '</td></tr>' +
+      '<tr><td rowspan="4" class="texto">' + t(a.objetivo) + '</td><td class="lbl">Ciudad</td><td>' + t(a.ciudad) + '</td></tr>' +
+      '<tr><td class="lbl">Lugar de reunión</td><td>' + t(a.lugar) + '</td></tr><tr><td class="lbl">Hora Inicio</td><td>' + t(hora(a.horaIni)) + '</td></tr>' +
+      '<tr><td class="lbl">Hora Fin</td><td>' + t(hora(a.horaFin)) + '</td></tr></table>' +
+      '<table class="bloque alto"><tr><td colspan="2" class="sec">2. ASISTENTES A LA REUNIÓN</td></tr><tr><td class="sec" style="width:50%">NOMBRE</td><td class="sec">CARGO</td></tr>' +
+      a.asistentes.map(x => '<tr><td>' + t(x.nombre) + '</td><td>' + t(x.cargo) + '</td></tr>').join('') + '</table>' +
+      '<p class="adv">' + t(a.advertencia) + '</p>' +
+      '<table class="bloque alto" style="height:auto"><tr><td colspan="2" class="sec">3. ORDEN DEL DÍA: TEMAS A TRATAR</td></tr><tr><td class="sec" style="width:50%">TEMA</td><td class="sec">RESPONSABLE</td></tr>' +
+      a.temas.map(x => '<tr><td style="height:38px">' + t(x.tema) + '</td><td>' + t(x.responsable) + '</td></tr>').join('') + '</table>' + pie();
+    const p2 = encabezado() +
+      '<table class="bloque"><tr><td class="sec">4. DESARROLLO DE LA REUNIÓN Y CONCLUSIONES</td></tr><tr><td class="texto" style="height:200px">' + t(a.desarrollo) + '</td></tr></table>' +
+      '<table class="bloque"><tr><td colspan="4" class="sec">5. COMPROMISOS</td></tr><tr><td class="sec" style="width:34%">TAREA</td><td class="sec">RESPONSABLE</td><td class="sec" style="width:17%">FECHA DE CUMPLIMIENTO</td><td class="sec" style="width:17%">FECHA DE SEGUIMIENTO</td></tr>' +
+      a.compromisos.map(x => '<tr><td style="height:38px">' + t(x.tarea) + '</td><td>' + t(x.responsable) + '</td><td>' + t(fecha(x.fCumpl)) + '</td><td>' + t(fecha(x.fSeg)) + '</td></tr>').join('') + '</table>' +
+      '<table class="bloque"><tr><td colspan="3" class="sec">6. FIRMAS</td></tr><tr><td class="sec" style="width:34%">NOMBRE</td><td class="sec">CARGO</td><td class="sec" style="width:27%">FIRMA</td></tr>' +
+      a.firmas.map(x => '<tr><td style="height:38px">' + t(x.nombre) + '</td><td>' + t(x.cargo) + '</td><td></td></tr>').join('') + '</table>' +
+      '<table class="bloque" style="width:100%"><tr><td class="sec" style="width:26%;text-align:left">ACTA ELABORADA POR</td><td>' + t(a.elaboro.nombre) + '</td><td class="sec" style="width:15%;text-align:left">CARGO</td><td>' + t(a.elaboro.cargo) + '</td></tr></table>' + pie();
+    const p3 = encabezado() + '<table class="bloque ver"><tr><td colspan="4" style="text-align:center;font-weight:700">CONTROL DE VERSIONES DEL DOCUMENTO</td></tr>' +
+      '<tr><th style="width:15%">VERSIÓN</th><th style="width:17%">FECHA</th><th style="width:20%">RESPONSABLE</th><th>MODIFICACIÓN</th></tr>' +
+      formato.versiones.map(v => '<tr><td>' + t(v.version) + '</td><td>' + t(v.fecha) + '</td><td>' + t(v.responsable) + '</td><td>' + t(v.modificacion) + '</td></tr>').join('') + '</table>' + pie();
+    return [p1, p2, p3].map(h => '<div class="acta-pag">' + h + '</div>').join('');
+  }
+  function pintarVista() {
+    const v = $('actaVista'); if (!v || sec.hidden) return;
+    v.innerHTML = hojas();
+    const ancho = v.parentNode.clientWidth - 24, k = Math.min(1, ancho / 794);
+    v.style.transform = 'scale(' + k + ')';
+    v.style.width = '794px'; v.parentNode.style.height = Math.round(v.scrollHeight * k + 30) + 'px';
+  }
+  window.addEventListener('resize', () => { clearTimeout(tVista); tVista = setTimeout(pintarVista, 200); });
+
+  /* ---------- ✨ IA ---------- */
+  const REGLAS = 'Redacta en español de Colombia, con lenguaje formal e institucional propio de un acta de reunión de un centro de rehabilitación infantil. ' +
+    'Conserva el sentido y TODOS los datos (nombres, cargos, fechas, cifras, acuerdos); no inventes información. ' +
+    'Si aparece el nombre de un paciente o niño/a, reemplázalo por "el usuario" (anonimización, según la advertencia de confidencialidad). Sin markdown, viñetas decorativas ni comillas.';
+  async function sample() {
+    try { if (window.claude && typeof window.claude.use === 'function') return await window.claude.use('sample'); } catch (e) {}
+    return null;
+  }
+  const limpio = s => String(s || '').replace(/\*\*|__/g, '').replace(/^#+\s*/gm, '').trim();
+  function leerJson(s) { s = String(s || '').replace(/```(?:json)?/gi, ''); const i = s.indexOf('{'), f = s.lastIndexOf('}'); if (i < 0 || f <= i) return null; try { return JSON.parse(s.slice(i, f + 1)); } catch (e) { return null; } }
+  async function mejorar(que, boton) {
+    const fn = await sample();
+    if (!fn) { estado('La IA no está disponible aquí. Abre el formato desde la app CISADDE para usar Gemini.', true); return false; }
+    const txt = boton ? boton.textContent : ''; if (boton) { boton.disabled = true; boton.textContent = '⏳ Redactando…'; }
+    estado('✨ La IA está mejorando la redacción…');
+    try {
+      if (que === 'objetivo' || que === 'desarrollo') {
+        if (!String(acta[que]).trim()) throw new Error('vacío');
+        const r = await fn((que === 'objetivo' ? 'Parafrasea y mejora el OBJETIVO de esta reunión en una o dos oraciones claras. ' : 'Parafrasea y mejora el DESARROLLO DE LA REUNIÓN Y CONCLUSIONES. Organízalo en párrafos (y al final las conclusiones), en tercera persona y pasado ("Se socializó…", "Se acordó…"). ') +
+          REGLAS + ' Responde SOLO con el texto.\n\nTEXTO:\n' + acta[que], { modelTier: 'default' });
+        const nuevo = limpio(r && r.text); if (!nuevo) throw new Error('sin texto');
+        acta[que] = nuevo;
+      } else {
+        const lista = que === 'temas' ? acta.temas : acta.compromisos, campo = que === 'temas' ? 'tema' : 'tarea';
+        const usados = lista.map((x, i) => [i, x[campo]]).filter(x => String(x[1]).trim());
+        if (!usados.length) throw new Error('vacío');
+        const r = await fn('Parafrasea y mejora cada ' + (que === 'temas' ? 'TEMA del orden del día' : 'TAREA de los compromisos (que empiece con un verbo en infinitivo)') + ', breve y clara. ' + REGLAS +
+          '\nResponde SOLO con un JSON {"items": ["…"]} con la misma cantidad y el mismo orden.\n\n' + JSON.stringify({ items: usados.map(x => x[1]) }), { modelTier: 'default' });
+        const j = leerJson(r && r.text); if (!j || !Array.isArray(j.items)) throw new Error('formato');
+        usados.forEach((x, k) => { if (j.items[k]) lista[x[0]][campo] = limpio(j.items[k]); });
+      }
+      acta.mejorada = true; guardar(); pintarCampos(); pintarTablas();
+      estado('✅ Redacción mejorada. Revísala antes de descargar.');
+      return true;
+    } catch (err) {
+      estado(err && err.message === 'vacío' ? 'Primero escribe ese texto.' : err && err.code === 'rate_limited' ? 'La IA está ocupada: intenta de nuevo en un momento.' : 'No se pudo mejorar con IA. Intenta de nuevo.', true);
+      return false;
+    } finally { if (boton) { boton.disabled = false; boton.textContent = txt; } }
+  }
+  async function mejorarTodo(boton) {
+    const fn = await sample();
+    if (!fn) { estado('La IA no está disponible aquí. Abre el formato desde la app CISADDE para usar Gemini.', true); return false; }
+    const datos = { objetivo: acta.objetivo, desarrollo: acta.desarrollo, temas: acta.temas.map(x => x.tema), compromisos: acta.compromisos.map(x => x.tarea) };
+    if (!datos.objetivo.trim() && !datos.desarrollo.trim() && !datos.temas.some(Boolean) && !datos.compromisos.some(Boolean)) { estado('Primero escribe el acta.', true); return false; }
+    const txt = boton ? boton.textContent : ''; if (boton) { boton.disabled = true; boton.textContent = '⏳ Mejorando…'; }
+    estado('✨ La IA está mejorando toda el acta…');
+    try {
+      const r = await fn('Parafrasea y mejora esta ACTA DE REUNIÓN: el objetivo (1-2 oraciones), el desarrollo y conclusiones (párrafos, tercera persona y pasado), ' +
+        'cada tema del orden del día y cada tarea de los compromisos (con verbo en infinitivo). ' + REGLAS +
+        ' Lo que esté vacío déjalo vacío. Responde SOLO con un JSON con la misma forma y la misma cantidad de temas y compromisos, en el mismo orden:\n' + JSON.stringify(datos), { modelTier: 'default' });
+      const j = leerJson(r && r.text); if (!j) throw new Error('formato');
+      if (typeof j.objetivo === 'string' && datos.objetivo.trim()) acta.objetivo = limpio(j.objetivo);
+      if (typeof j.desarrollo === 'string' && datos.desarrollo.trim()) acta.desarrollo = limpio(j.desarrollo);
+      (j.temas || []).forEach((s, i) => { if (acta.temas[i] && datos.temas[i] && s) acta.temas[i].tema = limpio(s); });
+      (j.compromisos || []).forEach((s, i) => { if (acta.compromisos[i] && datos.compromisos[i] && s) acta.compromisos[i].tarea = limpio(s); });
+      acta.mejorada = true; guardar(); pintarCampos(); pintarTablas();
+      estado('✅ Acta mejorada con IA. Revísala antes de descargar.');
+      return true;
+    } catch (err) {
+      estado(err && err.code === 'rate_limited' ? 'La IA está ocupada: intenta de nuevo en un momento.' : 'No se pudo mejorar con IA. Intenta de nuevo.', true);
+      return false;
+    } finally { if (boton) { boton.disabled = false; boton.textContent = txt; } }
+  }
+  $('actaIaTodo').onclick = (e) => mejorarTodo(e.currentTarget);
+
+  // Antes de descargar: ofrecer la mejora con IA (si hay IA y no se ha hecho)
+  async function antesDeDescargar() {
+    if (acta.mejorada || !(await sample())) return;
+    const r = await new Promise(ok => {
+      const m = document.createElement('div');
+      m.className = 'cz-modal'; m.setAttribute('role', 'dialog');
+      m.innerHTML = '<div class="cz-box"><h3>✨ ¿Mejorar la redacción antes de descargar?</h3><p>La IA parafrasea el objetivo, los temas, el desarrollo y los compromisos con lenguaje formal. Podrás revisarlo antes de descargar.</p>' +
+        '<div class="cz-actions"><button type="button" class="cz-primary" data-r="si">✨ Sí, mejorar primero</button><button type="button" data-r="no">Descargar así</button></div></div>';
+      m.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) { m.remove(); ok(b.dataset.r); } });
+      document.body.appendChild(m);
+    });
+    if (r === 'si') { await mejorarTodo($('actaIaTodo')); throw new Error('revisar'); }
+  }
+
+  /* ---------- Descargas ---------- */
+  const nombreArchivo = ext => 'Acta_de_reunion_' + (String(acta.numero || '').replace(/[^0-9A-Za-z-]+/g, '') || 'sin_numero') + '_' + (acta.fecha || hoy()) + '.' + ext;
+  async function guardarArchivo(blob, nombre) {
+    try {
+      const dl = window.claude && typeof window.claude.use === 'function' ? await window.claude.use('downloads') : null;
+      // meta: en la app se guarda en Drive en "Actas de reunión" (no en la carpeta de un paciente)
+      if (dl) { await dl.save({ filename: nombre, data: blob, meta: { formato: 'acta', titulo: 'Acta de reunión', paciente: 'Acta N° ' + (acta.numero || 's/n') } }); return; }
+    } catch (e) { if (e && (e.code === 'declined' || e.code === 'rate_limited')) return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }
+  async function pdf() {
+    if (typeof html2canvas !== 'function' || !window.jspdf) throw new Error('No se cargaron los componentes del PDF (revisa el internet).');
+    const caja = document.createElement('div');
+    caja.style.cssText = 'position:fixed;left:-12000px;top:0;width:794px;';
+    caja.innerHTML = hojas();
+    document.body.appendChild(caja);
+    try {
+      const doc = new window.jspdf.jsPDF('p', 'mm', 'a4');
+      const pags = caja.querySelectorAll('.acta-pag');
+      for (let i = 0; i < pags.length; i++) {
+        pags[i].style.margin = '0'; pags[i].style.boxShadow = 'none';
+        const c = await html2canvas(pags[i], { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+        let w = 210, h = c.height * 210 / c.width;
+        if (h > 297) { w = w * 297 / h; h = 297; } // si una hoja quedó más larga (muchas filas), se ajusta a la página
+        if (i) doc.addPage();
+        doc.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', (210 - w) / 2, 0, w, h);
+      }
+      return doc.output('blob');
+    } finally { caja.remove(); }
+  }
+  async function word() {
+    const P = window.CISADDE_DOC && window.CISADDE_DOC.piezas;
+    if (!P) throw new Error('No se cargó el generador de Word.');
+    const { run, par, celda, fila, tabla, imagen, aPng, zip, NS, XML } = P;
+    const AZUL = 'B8CCE4', b = (s, o) => run(s || '', Object.assign({ b: 1 }, o || {})), r = s => run(s || '');
+    const c = (w, cont, o) => celda(w, cont, o), cab = (w, s, o) => celda(w, par(b(s), { jc: 'center' }), Object.assign({ fill: AZUL, v: 'center' }, o || {}));
+    const lg = await aPng(logo(), 1100000, 620000);
+    const enc = tabla([2300, 5000, 2338], [fila([c(2300, par(lg ? imagen('rIdLogo', lg, 1, 'Logo') : b('CISADDE'), { jc: 'center' }), { v: 'center' }),
+      c(5000, par(b('ACTA DE REUNIÓN', { sz: 24 }), { jc: 'center' }), { v: 'center' }),
+      c(2338, par(b('CÓDIGO:\n') + r(formato.codigo + '\n') + b('Vigente desde:\n') + r(formato.vigente), { jc: 'center' }), { v: 'center' })], { alto: 1100 })], { color: '000000' }) +
+      '<w:p><w:pPr><w:spacing w:after="0"/></w:pPr></w:p>';
+    const pieX = tabla([4819, 4819], [fila([c(4819, par(b('REVISÓ:\n', { sz: 17 }) + run(formato.revisoNombre + '\n', { sz: 17 }) + b(formato.revisoCargo, { sz: 17 }), { jc: 'center' })),
+      c(4819, par(b('APROBÓ:\n', { sz: 17 }) + run(formato.aproboNombre + '\n', { sz: 17 }) + b(formato.aproboCargo, { sz: 17 }), { jc: 'center' }))]),
+      fila([c(9638, par(b('COPIA CONTROLADA', { sz: 17 }), { jc: 'center' }), { span: 2 })])], { color: '000000' });
+    const a = acta, sep = par('', { after: 200 }), salto = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+    const T = (cols, filasX) => tabla(cols, filasX, { color: '000000' });
+    let cuerpo = par(b('ACTA NÚMERO: ') + r(a.numero), { after: 160 });
+    cuerpo += T([4900, 2200, 2538], [
+      fila([cab(4900, '1. OBJETIVO (S) DE LA REUNIÓN'), c(2200, par(b('Fecha'))), c(2538, par(r(fecha(a.fecha))))]),
+      fila([c(4900, par(r(a.objetivo), { jc: 'both' }), { vmerge: 'inicio' }), c(2200, par(b('Ciudad'))), c(2538, par(r(a.ciudad)))]),
+      fila([c(4900, '', { vmerge: 'sigue' }), c(2200, par(b('Lugar de reunión'))), c(2538, par(r(a.lugar)))]),
+      fila([c(4900, '', { vmerge: 'sigue' }), c(2200, par(b('Hora Inicio'))), c(2538, par(r(hora(a.horaIni))))]),
+      fila([c(4900, '', { vmerge: 'sigue' }), c(2200, par(b('Hora Fin'))), c(2538, par(r(hora(a.horaFin))))])]) + sep;
+    cuerpo += T([4819, 4819], [fila([cab(9638, '2. ASISTENTES A LA REUNIÓN', { span: 2 })]), fila([cab(4819, 'NOMBRE'), cab(4819, 'CARGO')])]
+      .concat(a.asistentes.map(x => fila([c(4819, par(r(x.nombre))), c(4819, par(r(x.cargo)))], { alto: 420 })))) + sep;
+    cuerpo += par(run(a.advertencia, { i: 1 }), { jc: 'both', after: 240 });
+    cuerpo += T([4819, 4819], [fila([cab(9638, '3. ORDEN DEL DÍA: TEMAS A TRATAR', { span: 2 })]), fila([cab(4819, 'TEMA'), cab(4819, 'RESPONSABLE')])]
+      .concat(a.temas.map(x => fila([c(4819, par(r(x.tema))), c(4819, par(r(x.responsable)))], { alto: 520 })))) + salto;
+    cuerpo += T([9638], [fila([cab(9638, '4. DESARROLLO DE LA REUNIÓN Y CONCLUSIONES')]),
+      fila([c(9638, String(a.desarrollo || '').split(/\n+/).map(l => par(r(l), { jc: 'both', after: 80 })).join('') || par(''))], { alto: 2600 })]) + sep;
+    cuerpo += T([3300, 2500, 1919, 1919], [fila([cab(9638, '5. COMPROMISOS', { span: 4 })]), fila([cab(3300, 'TAREA'), cab(2500, 'RESPONSABLE'), cab(1919, 'FECHA DE CUMPLIMIENTO'), cab(1919, 'FECHA DE SEGUIMIENTO')])]
+      .concat(a.compromisos.map(x => fila([c(3300, par(r(x.tarea))), c(2500, par(r(x.responsable))), c(1919, par(r(fecha(x.fCumpl)))), c(1919, par(r(fecha(x.fSeg))))], { alto: 520 })))) + sep;
+    cuerpo += T([3300, 3700, 2638], [fila([cab(9638, '6. FIRMAS', { span: 3 })]), fila([cab(3300, 'NOMBRE'), cab(3700, 'CARGO'), cab(2638, 'FIRMA')])]
+      .concat(a.firmas.map(x => fila([c(3300, par(r(x.nombre))), c(3700, par(r(x.cargo))), c(2638, par(''))], { alto: 560 })))) + sep;
+    cuerpo += T([2500, 2900, 1400, 2838], [fila([c(2500, par(b('ACTA ELABORADA POR')), { fill: AZUL }), c(2900, par(r(a.elaboro.nombre))), c(1400, par(b('CARGO')), { fill: AZUL }), c(2838, par(r(a.elaboro.cargo)))])]) + salto;
+    cuerpo += T([1500, 1700, 2200, 4238], [fila([c(9638, par(b('CONTROL DE VERSIONES DEL DOCUMENTO'), { jc: 'center' }), { span: 4 })]),
+      fila(['VERSIÓN', 'FECHA', 'RESPONSABLE', 'MODIFICACIÓN'].map((s, i) => c([1500, 1700, 2200, 4238][i], par(b(s, { color: 'FFFFFF' }), { jc: 'center' }), { fill: '002060' })))]
+      .concat(formato.versiones.map(v => fila([c(1500, par(r(v.version), { jc: 'center' })), c(1700, par(r(v.fecha), { jc: 'center' })), c(2200, par(r(v.responsable), { jc: 'center' })), c(4238, par(r(v.modificacion)))]))));
+    const doc = cuerpo + '<w:sectPr><w:headerReference w:type="default" r:id="rIdEnc"/><w:footerReference w:type="default" r:id="rIdPie"/>' +
+      '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2100" w:right="1134" w:bottom="1700" w:left="1134" w:header="450" w:footer="400" w:gutter="0"/></w:sectPr>';
+    const rel = (id, tipo, destino) => '<Relationship Id="' + id + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/' + tipo + '" Target="' + destino + '"/>';
+    const rels = items => XML + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + items + '</Relationships>';
+    const W = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
+    const archivos = [
+      { name: '[Content_Types].xml', data: XML + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>' +
+        '<Override PartName="/word/document.xml" ContentType="' + W + 'document.main+xml"/><Override PartName="/word/styles.xml" ContentType="' + W + 'styles+xml"/>' +
+        '<Override PartName="/word/header1.xml" ContentType="' + W + 'header+xml"/><Override PartName="/word/footer1.xml" ContentType="' + W + 'footer+xml"/></Types>' },
+      { name: '_rels/.rels', data: rels(rel('rId1', 'officeDocument', 'word/document.xml')) },
+      { name: 'word/document.xml', data: XML + '<w:document ' + NS + '><w:body>' + doc + '</w:body></w:document>' },
+      { name: 'word/_rels/document.xml.rels', data: rels(rel('rIdEstilos', 'styles', 'styles.xml') + rel('rIdEnc', 'header', 'header1.xml') + rel('rIdPie', 'footer', 'footer1.xml')) },
+      { name: 'word/header1.xml', data: XML + '<w:hdr ' + NS + '>' + enc + '</w:hdr>' },
+      { name: 'word/_rels/header1.xml.rels', data: rels(lg ? rel('rIdLogo', 'image', 'media/logo.png') : '') },
+      { name: 'word/footer1.xml', data: XML + '<w:ftr ' + NS + '>' + pieX + '</w:ftr>' },
+      { name: 'word/styles.xml', data: XML + '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Verdana" w:hAnsi="Verdana" w:eastAsia="Verdana" w:cs="Verdana"/><w:sz w:val="19"/><w:szCs w:val="19"/><w:lang w:val="es-CO"/></w:rPr></w:rPrDefault>' +
+        '<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="252" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
+        '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>' }
+    ];
+    if (lg) archivos.push({ name: 'word/media/logo.png', data: lg.data });
+    return zip(archivos);
+  }
+  async function descargar(tipo, boton) {
+    try { await antesDeDescargar(); } catch (e) { return; } // se mejoró con IA: primero se revisa
+    const txt = boton.textContent; boton.disabled = true; boton.textContent = '⏳ Creando…';
+    try {
+      const blob = tipo === 'pdf' ? await pdf() : await word();
+      await guardarArchivo(blob, nombreArchivo(tipo === 'pdf' ? 'pdf' : 'docx'));
+      estado('✅ Acta descargada en ' + (tipo === 'pdf' ? 'PDF' : 'Word') + '.');
+    } catch (err) { estado('No se pudo crear el ' + (tipo === 'pdf' ? 'PDF' : 'Word') + ': ' + ((err && err.message) || err), true); }
+    finally { boton.disabled = false; boton.textContent = txt; }
+  }
+  $('actaPdf').onclick = (e) => descargar('pdf', e.currentTarget);
+  $('actaWord').onclick = (e) => descargar('word', e.currentTarget);
+  $('actaCopiar').onclick = async (e) => {
+    const a = acta, l = [];
+    l.push('ACTA DE REUNIÓN N° ' + (a.numero || ''), 'Fecha: ' + fecha(a.fecha) + ' · Ciudad: ' + a.ciudad + ' · Lugar: ' + a.lugar + ' · Hora: ' + hora(a.horaIni) + ' a ' + hora(a.horaFin), '',
+      '1. OBJETIVO: ' + a.objetivo, '', '2. ASISTENTES:', ...a.asistentes.filter(x => x.nombre).map(x => '- ' + x.nombre + (x.cargo ? ' (' + x.cargo + ')' : '')), '',
+      '3. ORDEN DEL DÍA:', ...a.temas.filter(x => x.tema).map((x, i) => (i + 1) + '. ' + x.tema + (x.responsable ? ' — ' + x.responsable : '')), '',
+      '4. DESARROLLO Y CONCLUSIONES:', a.desarrollo, '', '5. COMPROMISOS:', ...a.compromisos.filter(x => x.tarea).map(x => '- ' + x.tarea + (x.responsable ? ' · ' + x.responsable : '') + (x.fCumpl ? ' · ' + fecha(x.fCumpl) : '')));
+    const texto = l.join('\n');
+    try { await navigator.clipboard.writeText(texto); } catch (err) { const ta = document.createElement('textarea'); ta.value = texto; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e2) {} ta.remove(); }
+    e.currentTarget.textContent = '✅ Copiado'; setTimeout(() => { $('actaCopiar').textContent = '📋 Copiar texto'; }, 1500);
+  };
+
+  function pintarTodo() { pintarCampos(); pintarTablas(); pintarVista(); }
+  pintarTodo();
+  // 🎤 dictado en el objetivo y el desarrollo
+  const conDictado = () => { if (window.CISADDE_DICTADO) sec.querySelectorAll('textarea[data-c="objetivo"], textarea[data-c="desarrollo"]').forEach(x => { if (!x.dataset.dictado) window.CISADDE_DICTADO.preparar(x); }); };
+  conDictado(); setTimeout(conDictado, 0);
+  window.CISADDE_ACTA = { datos: () => acta, word, pdf };
+})();
+</script>
+<!-- ACTA:FIN -->
 </body>
 </html>

@@ -169,7 +169,8 @@
       var nombre = String(o.filename || 'archivo');
       descargarAqui(blob, nombre);
       return enBase64(blob).then(function (b64) {
-        return pedir('guardar', { nombre: nombre, mime: blob.type || 'application/octet-stream', base64: b64, meta: datosPaciente() });
+        // meta propia (p. ej. el Acta de reunión, que no es de un paciente) o los datos del niño/a abierto
+        return pedir('guardar', { nombre: nombre, mime: blob.type || 'application/octet-stream', base64: b64, meta: o.meta || datosPaciente() });
       });
     }
   };
