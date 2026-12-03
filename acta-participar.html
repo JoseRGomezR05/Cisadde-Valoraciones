@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Acta de reunión · CISADDE</title>
+<link rel="icon" href="iconos/favicon.png">
+<style>
+  :root { --azul:#1593C6; --osc:#0B3954; --borde:#D5E2EC; --suave:#5B7891; --rojo:#B42318; --verde:#067647; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:#EEF4F8; color:#10202C; }
+  header { background:linear-gradient(135deg,#1593C6,#0B6E99); color:#fff; padding:16px 16px 18px; display:flex; gap:12px; align-items:center; }
+  header img { width:46px; height:46px; border-radius:12px; background:#fff; }
+  header h1 { margin:0; font-size:19px; } header p { margin:2px 0 0; font-size:13.5px; opacity:.92; }
+  main { max-width:620px; margin:0 auto; padding:14px 14px 40px; }
+  .card { background:#fff; border-radius:16px; padding:16px; margin-bottom:14px; box-shadow:0 1px 4px rgba(11,57,84,.08); }
+  h2 { font-size:16.5px; margin:0 0 10px; }
+  label { display:block; font-weight:600; font-size:14px; margin:10px 0 4px; }
+  input, textarea { width:100%; font:inherit; padding:11px 12px; border:1.5px solid var(--borde); border-radius:12px; background:#fff; }
+  input:focus, textarea:focus { outline:none; border-color:var(--azul); }
+  textarea { min-height:190px; resize:vertical; }
+  .roles { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .roles button { padding:12px 8px; border:1.5px solid var(--borde); border-radius:12px; background:#fff; font:inherit; font-size:14.5px; }
+  .roles button.sel { border-color:var(--azul); background:#E6F4FB; font-weight:700; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:12px 16px; border-radius:12px; border:0; font:inherit; font-weight:700; cursor:pointer; }
+  .btn.pri { background:var(--azul); color:#fff; } .btn.sec { background:#E9F0F5; color:var(--osc); } .btn.rojo { background:#FDECEA; color:var(--rojo); }
+  .btn.grande { width:100%; padding:15px; font-size:17px; }
+  .fila { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .nota { font-size:13px; color:var(--suave); margin:6px 0 0; }
+  .estado { font-size:13px; margin-top:6px; min-height:18px; } .ok { color:var(--verde); } .mal { color:var(--rojo); }
+  canvas { width:100%; height:200px; border:2px dashed #9FB3C8; border-radius:12px; background:#fff; touch-action:none; display:block; }
+  .grabando { background:var(--rojo)!important; color:#fff!important; animation:latido 1.2s infinite; }
+  @keyframes latido { 50% { opacity:.75; } }
+  .aviso { background:#FFF7E6; border:1px solid #F5D08A; color:#6B4E00; border-radius:12px; padding:10px 12px; font-size:13.5px; margin-top:8px; }
+  .cerrada { text-align:center; padding:30px 16px; } .cerrada .ico { font-size:54px; }
+  .miaporte { white-space:pre-wrap; background:#F5F9FC; border-radius:12px; padding:10px 12px; font-size:14.5px; }
+  .firmaYa { max-width:240px; max-height:90px; display:block; margin-top:6px; }
+  [hidden] { display:none!important; }
+</style>
+</head>
+<body>
+<header>
+  <img src="iconos/icono-192.png" alt="">
+  <div><h1>Acta de reunión</h1><p id="sub">CISADDE</p></div>
+</header>
+<main>
+  <div class="card" id="cargando">Cargando…</div>
+
+  <div class="card cerrada" id="cerrada" hidden>
+    <div class="ico">🔒</div>
+    <h2 id="cerradaTit">Esta reunión ya terminó</h2>
+    <p class="nota" id="cerradaTxt">El código QR se cerró y ya no se puede usar. Gracias por participar.</p>
+    <div id="cerradaMio" style="text-align:left;margin-top:14px;"></div>
+  </div>
+
+  <div id="form" hidden>
+    <div class="card" id="infoReunion" hidden></div>
+
+    <div class="card">
+      <h2>1. ¿Quién eres?</h2>
+      <div class="roles">
+        <button type="button" data-rol="profesional">👩‍⚕️ Profesional</button>
+        <button type="button" data-rol="familia">👨‍👩‍👧 Papá, mamá o acudiente</button>
+      </div>
+      <label for="nombre">Tu nombre completo</label>
+      <input id="nombre" autocomplete="name" placeholder="Nombre y apellido">
+      <label for="cargo" id="lblCargo">Cargo</label>
+      <input id="cargo" placeholder="Ej.: Psicóloga">
+    </div>
+
+    <div class="card">
+      <h2>2. Tu aporte a la reunión</h2>
+      <p class="nota" style="margin-top:0">Escribe o graba lo que quieras que quede en <b>“Desarrollo de la reunión y conclusiones”</b>. Aparece en el acta con tu nombre y se va guardando solo.</p>
+      <div class="fila" style="margin:10px 0 8px;">
+        <button type="button" class="btn sec" id="grabar">🎤 Grabar</button>
+      </div>
+      <div class="aviso" id="tipMic" hidden>🎤 Para grabar toca el cuadro de texto y usa el <b>micrófono de tu teclado</b> (abajo, junto a la barra espaciadora). Lo que digas se escribe solo.</div>
+      <textarea id="aporte" placeholder="Ej.: Se revisaron los avances del niño en casa…"></textarea>
+      <div class="estado" id="estAporte"></div>
+    </div>
+
+    <div class="card">
+      <h2>3. Tu firma</h2>
+      <p class="nota" style="margin-top:0">Firma con el dedo dentro del recuadro.</p>
+      <img id="firmaYa" class="firmaYa" alt="" hidden>
+      <canvas id="pad" style="margin-top:8px"></canvas>
+      <div class="fila">
+        <button type="button" class="btn sec" id="limpiar">↺ Limpiar</button>
+        <button type="button" class="btn pri" id="guardarFirma">✍️ Guardar firma</button>
+      </div>
+      <div class="estado" id="estFirma"></div>
+    </div>
+
+    <button type="button" class="btn pri grande" id="enviar">✅ Enviar al acta</button>
+    <div class="estado" id="estFinal" style="text-align:center"></div>
+  </div>
+</main>
+<script>
+(function () {
+  // Página del celular para el QR del acta. Habla con la mini app apps-script-qr (sin cuenta de Google).
+  var API = 'https://script.google.com/macros/s/AKfycbxm_u-9jbX0GWyaNMyDdISiozPeTo-SVAB6mxwSO3KAw3wf5cymw1pGnawYTNslT1ij/exec';
+  var TOKEN = location.hash.replace(/[^a-f0-9]/g, '');
+  window.addEventListener('hashchange', function () { location.reload(); }); // escaneó otro QR con esta página abierta
+  var $ = function (id) { return document.getElementById(id); };
+  var LS = 'cisadde.actaqr.' + TOKEN;
+  var guardado = {};
+  try { guardado = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) {}
+  if (!guardado.pid) guardado.pid = (Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).replace(/[^a-z0-9]/g, '').slice(0, 30);
+  var rol = guardado.rol || '';
+  function recordar() { try { localStorage.setItem(LS, JSON.stringify(guardado)); } catch (e) {} }
+  recordar();
+
+  function servidor(f, d) {
+    return fetch(API, { method: 'POST', body: JSON.stringify({ f: f, d: d }) }).then(function (r) { return r.json(); })
+      .catch(function () { throw new Error('no hay conexión'); }).then(function (x) { if (x.e) throw new Error(x.e); return x.r; });
+  }
+  function msg(e) { return String((e && e.message) || e || '').replace(/^((Script)?Error|Exception):\s*/, ''); }
+  function hora(t) { try { return new Date(t).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  /* ---------- Reunión cerrada ---------- */
+  function mostrarCerrada(titulo, texto) {
+    $('form').hidden = true; $('cargando').hidden = true; $('cerrada').hidden = false;
+    if (titulo) $('cerradaTit').textContent = titulo;
+    if (texto) $('cerradaTxt').textContent = texto;
+    var a = String(guardado.enviado || '').trim(), escrito = $('aporte').value.trim();
+    if (guardado.enviadoNombre) $('cerradaMio').innerHTML = '<b>Lo que quedó en el acta a tu nombre:</b><div class="miaporte" style="margin-top:6px">' + esc(guardado.enviadoNombre + (a ? ': ' + a : '')) + '</div>' +
+      (escrito && escrito !== a ? '<p class="nota mal" style="margin-top:8px">Lo último que escribiste no alcanzó a guardarse porque la reunión ya se había cerrado.</p>' : '');
+    detenerVoz();
+  }
+
+  /* ---------- Rol ---------- */
+  function ponerRol(r) {
+    rol = r; guardado.rol = r; recordar();
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rol]'), function (b) { b.classList.toggle('sel', b.dataset.rol === r); });
+    $('lblCargo').textContent = r === 'familia' ? 'Parentesco (y nombre del niño/a si quieres)' : 'Cargo o profesión';
+    $('cargo').placeholder = r === 'familia' ? 'Ej.: Mamá de Sofía' : 'Ej.: Psicóloga';
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-rol]'), function (b) { b.onclick = function () { ponerRol(b.dataset.rol); programar(); }; });
+
+  /* ---------- Guardar (automático) ---------- */
+  var tGuardar = null, enviando = false, otraVez = false;
+  function datos(conFirma) {
+    var d = { nombre: $('nombre').value.trim(), cargo: $('cargo').value.trim(), rol: rol || 'profesional', aporte: $('aporte').value };
+    if (conFirma) d.firma = guardado.firma || '';
+    return d;
+  }
+  function programar() {
+    guardado.nombre = $('nombre').value; guardado.cargo = $('cargo').value; guardado.aporte = $('aporte').value; recordar();
+    clearTimeout(tGuardar); $('estAporte').textContent = 'Escribiendo…'; $('estAporte').className = 'estado';
+    tGuardar = setTimeout(function () { enviar(false); }, 2500);
+  }
+  function enviar(conFirma, final) {
+    var d = datos(conFirma);
+    if (!d.nombre) { $('estAporte').textContent = 'Escribe tu nombre (arriba) para que se guarde.'; $('estAporte').className = 'estado mal'; if (final) $('nombre').focus(); return Promise.resolve(false); }
+    if (enviando) { otraVez = true; return Promise.resolve(false); }
+    enviando = true;
+    return servidor('enviar', Object.assign({ token: TOKEN, pid: guardado.pid }, d)).then(function (r) {
+      guardado.enviado = d.aporte; guardado.enviadoNombre = d.nombre; recordar();
+      $('estAporte').textContent = '✓ Guardado en el acta · ' + hora(r.hora); $('estAporte').className = 'estado ok';
+      return true;
+    }).catch(function (e) {
+      if (/CERRADA/.test(msg(e))) { mostrarCerrada(); return false; }
+      $('estAporte').textContent = 'No se pudo guardar: ' + msg(e) + '. Se intentará de nuevo.'; $('estAporte').className = 'estado mal';
+      clearTimeout(tGuardar); tGuardar = setTimeout(function () { enviar(conFirma); }, 6000);
+      return false;
+    }).then(function (v) { enviando = false; if (otraVez) { otraVez = false; enviar(false); } return v; });
+  }
+  ['nombre', 'cargo', 'aporte'].forEach(function (id) { $(id).addEventListener('input', programar); });
+
+  /* ---------- 🎤 Grabar (dictado) ---------- */
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null, base = '';
+  function detenerVoz() { if (rec) { try { rec.onend = null; rec.stop(); } catch (e) {} rec = null; } $('aporte').readOnly = false; $('grabar').classList.remove('grabando'); $('grabar').textContent = '🎤 Grabar'; }
+  function tipTeclado() { $('tipMic').hidden = false; $('aporte').focus(); }
+  $('grabar').onclick = function () {
+    if (rec) { detenerVoz(); programar(); return; }
+    if (!SR) { tipTeclado(); return; }
+    try {
+      rec = new SR(); rec.lang = 'es-CO'; rec.continuous = true; rec.interimResults = true;
+      base = $('aporte').value.replace(/\s+$/, ''); if (base) base += ' ';
+      rec.onresult = function (ev) {
+        // En Android cada resultado repite lo anterior y agrega palabras: se reemplaza en vez de sumar
+        var partes = [];
+        for (var i = 0; i < ev.results.length; i++) {
+          var t = ev.results[i][0].transcript.trim(), u = partes[partes.length - 1]; if (!t) continue;
+          if (u && t.toLowerCase().indexOf(u.toLowerCase()) === 0) partes[partes.length - 1] = t; else partes.push(t);
+        }
+        $('aporte').value = base + partes.join(' '); programar();
+      };
+      rec.onerror = function (ev) { var e = ev && ev.error; if (e === 'no-speech') return; detenerVoz(); if (e !== 'aborted') tipTeclado(); };
+      rec.onend = function () { // en algunos celulares se detiene solo: se reanuda
+        if (!rec) return; base = $('aporte').value.replace(/\s+$/, ''); if (base) base += ' ';
+        try { rec.start(); } catch (e) { detenerVoz(); }
+      };
+      rec.start();
+      $('aporte').readOnly = true; $('grabar').classList.add('grabando'); $('grabar').textContent = '⏹ Detener';
+    } catch (e) { detenerVoz(); tipTeclado(); }
+  };
+
+  /* ---------- ✍️ Firma ---------- */
+  var cv = $('pad'), g = null, hay = false, trazando = false, ult = null;
+  function prepararPad() {
+    var dpr = Math.max(1, window.devicePixelRatio || 1);
+    cv.width = Math.round(cv.clientWidth * dpr); cv.height = Math.round(cv.clientHeight * dpr);
+    g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = g.fillStyle = '#0B1F4D'; hay = false;
+  }
+  function pos(e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  cv.addEventListener('pointerdown', function (e) { e.preventDefault(); trazando = true; ult = pos(e); try { cv.setPointerCapture(e.pointerId); } catch (x) {} g.beginPath(); g.arc(ult.x, ult.y, 1.2, 0, 7); g.fill(); hay = true; });
+  cv.addEventListener('pointermove', function (e) { if (!trazando) return; e.preventDefault(); var p = pos(e); g.beginPath(); g.moveTo(ult.x, ult.y); g.lineTo(p.x, p.y); g.stroke(); ult = p; });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { cv.addEventListener(n, function () { trazando = false; }); });
+  // Botones que responden al soltar el dedo (tras firmar, el navegador a veces no manda el "clic")
+  function toque(el, fn) {
+    var ultimo = 0;
+    el.addEventListener('pointerup', function (e) { if (e.pointerType === 'mouse') return; ultimo = Date.now(); fn(); });
+    el.addEventListener('click', function () { if (Date.now() - ultimo > 800) fn(); });
+  }
+  $('limpiar').onclick = function () { g.clearRect(0, 0, cv.width, cv.height); hay = false; };
+  function recortar() {
+    var W = cv.width, H = cv.height, d = g.getImageData(0, 0, W, H).data, x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    var m = 8; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(W - 1, x1 + m); y1 = Math.min(H - 1, y1 + m);
+    var w = x1 - x0 + 1, h = y1 - y0 + 1, k = Math.min(1, 320 / w, 107 / h), o = document.createElement('canvas');
+    o.width = Math.max(1, Math.round(w * k)); o.height = Math.max(1, Math.round(h * k));
+    o.getContext('2d').drawImage(cv, x0, y0, w, h, 0, 0, o.width, o.height);
+    return o.toDataURL('image/png');
+  }
+  function verFirma() { if (guardado.firma) { $('firmaYa').src = guardado.firma; $('firmaYa').hidden = false; } else $('firmaYa').hidden = true; }
+  $('guardarFirma').onclick = function () {
+    if (!hay) { $('estFirma').textContent = 'Primero firma en el recuadro.'; $('estFirma').className = 'estado mal'; return; }
+    guardado.firma = recortar(); recordar(); verFirma();
+    g.clearRect(0, 0, cv.width, cv.height); hay = false;
+    $('estFirma').textContent = 'Guardando la firma…'; $('estFirma').className = 'estado';
+    enviar(true).then(function (ok) { $('estFirma').textContent = ok ? '✓ Firma guardada en el acta. Si quieres cambiarla, firma otra vez.' : 'La firma se enviará cuando escribas tu nombre.'; $('estFirma').className = 'estado ' + (ok ? 'ok' : 'mal'); });
+  };
+
+  $('enviar').onclick = function () {
+    clearTimeout(tGuardar);
+    if (hay) { guardado.firma = recortar(); recordar(); verFirma(); g.clearRect(0, 0, cv.width, cv.height); hay = false; }
+    $('estFinal').textContent = 'Enviando…'; $('estFinal').className = 'estado';
+    enviar(true, true).then(function (ok) {
+      if (!ok) { $('estFinal').textContent = ''; return; }
+      $('estFinal').textContent = '✅ ¡Listo! Tu aporte' + (guardado.firma ? ' y tu firma están' : ' está') + ' en el acta. Puedes seguir escribiendo mientras la reunión siga abierta.';
+      $('estFinal').className = 'estado ok';
+    });
+  };
+
+  ['limpiar', 'guardarFirma', 'enviar'].forEach(function (id) { var f = $(id).onclick; $(id).onclick = null; toque($(id), f); });
+
+  /* ---------- Inicio ---------- */
+  function revisar(primera) {
+    return servidor('info', { token: TOKEN, pid: primera ? guardado.pid : '' }).then(function (r) {
+      if (!r || !r.existe) { mostrarCerrada('Código QR no válido', 'Este código no existe. Pide a quien hace el acta que te muestre el QR de nuevo.'); return; }
+      if (r.yo) { guardado.enviado = r.yo.aporte; guardado.enviadoNombre = r.yo.nombre; recordar(); } // lo que de verdad está en el acta
+      if (!r.abierta) { mostrarCerrada(); return; }
+      if (primera) {
+        $('cargando').hidden = true; $('form').hidden = false;
+        $('sub').textContent = 'CISADDE' + (r.numero ? ' · Acta N° ' + r.numero : '') + (r.fecha ? ' · ' + r.fecha : '');
+        if (r.lugar || r.objetivo) { $('infoReunion').hidden = false; $('infoReunion').innerHTML = (r.lugar ? '<div><b>Lugar:</b> ' + esc(r.lugar) + '</div>' : '') + (r.objetivo ? '<div style="margin-top:4px"><b>Objetivo:</b> ' + esc(r.objetivo) + '</div>' : ''); }
+        var yo = r.yo || {};
+        $('nombre').value = guardado.nombre || yo.nombre || ''; $('cargo').value = guardado.cargo || yo.cargo || '';
+        $('aporte').value = guardado.aporte != null && guardado.aporte !== '' ? guardado.aporte : (yo.aporte || '');
+        if (!guardado.firma && yo.firma) guardado.firma = yo.firma;
+        ponerRol(rol || yo.rol || 'profesional'); verFirma(); prepararPad();
+        if (yo.hora) { $('estAporte').textContent = '✓ Guardado en el acta · ' + hora(yo.hora); $('estAporte').className = 'estado ok'; }
+      }
+    }).catch(function (e) { if (primera) { $('cargando').textContent = 'No se pudo abrir: ' + msg(e); } });
+  }
+  revisar(true);
+  setInterval(function () { if (!$('form').hidden && !document.hidden) revisar(false); }, 15000); // si el principal finaliza, se cierra aquí
+  window.addEventListener('resize', function () { if (!$('form').hidden && !hay) prepararPad(); });
+})();
+</script>
+</body>
+</html>

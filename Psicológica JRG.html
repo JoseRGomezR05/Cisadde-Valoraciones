@@ -8701,7 +8701,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   };
   $('actaNueva').onclick = () => {
     if (!confirm('¿Empezar un acta nueva? Se borra lo escrito en esta (descárgala antes si la necesitas). Los datos del formato se conservan.' + (acta.qr && acta.qr.abierta ? '\n\nEl código QR de esta reunión se cerrará.' : ''))) return;
-    if (acta.qr && acta.qr.abierta && app()) app().pedir('actaQrCerrar', { token: acta.qr.token }).catch(() => {});
+    if (acta.qr && acta.qr.abierta) pedirQr('cerrar', credencial()).catch(() => {});
     const n = parseInt(acta.numero, 10);
     acta = vacia(isNaN(n) ? '' : String(n + 1)); guardar(); pintarTodo(); estado('🆕 Acta nueva' + (acta.numero ? ' número ' + acta.numero : '') + '.');
   };
@@ -8954,7 +8954,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
      Al escribir una clave válida, el Acta queda abierta en ese equipo 12 horas. */
   const HUELLAS = ['323976ffc39731c48398646560cf470636b9e39c8c807e1e0ecc6b13db9a993b', '057f47fb455127c423a98372f4cf613aeff2feb1bb897bee9393626c3c196f35'];
   const CLAVE_ABIERTA = 'cisadde.acta.abierta', HORAS = 12;
-  const CLAVE_LLAVE = 'cisadde.acta.llave'; // la clave escrita, mientras el acta esté abierta (la usa el QR en GitHub)
+  const CLAVE_LLAVE = 'cisadde.acta.llave'; // la clave escrita, mientras el acta esté abierta (la pide el servidor para crear el QR)
   const claveEscrita = () => { try { return localStorage.getItem(CLAVE_LLAVE) || ''; } catch (e) { return ''; } };
   const abierta = () => { try { return Number(localStorage.getItem(CLAVE_ABIERTA) || 0) > Date.now() && !!claveEscrita(); } catch (e) { return false; } };
   async function huella(s) {
@@ -8987,7 +8987,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     if (!ok) { err.textContent = 'Clave incorrecta.'; err.style.display = ''; $('actaClave').select(); return; }
     try { localStorage.setItem(CLAVE_ABIERTA, String(Date.now() + HORAS * 3600000)); localStorage.setItem(CLAVE_LLAVE, v.trim()); } catch (e) {}
     err.style.display = 'none'; $('actaClave').value = '';
-    aplicarCandado(); autoQr();
+    aplicarCandado(); vigilarQr();
   }
   $('actaEntrar').onclick = probarClave;
   $('actaClave').addEventListener('keydown', e => { if (e.key === 'Enter') probarClave(); });
@@ -9003,49 +9003,21 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     '.qr-caja{background:#fff;padding:10px;border-radius:14px;border:1px solid var(--border,#D5E2EC);width:220px;height:220px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#5B7891}' +
     '.qr-lista{margin:8px 0 0;padding:0;list-style:none}.qr-lista li{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line,#E2E8F0);font-size:13.5px}' +
     '.qr-lista img{height:26px;max-width:80px}.qr-lista .q-nom{font-weight:700}.qr-lista .q-dim{color:var(--text-dim);font-size:12.5px}' +
-    '#qrConexion{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}#qrConexion iframe{width:300px;height:200px;border:0}' +
     '.qr-vivo{display:inline-block;width:9px;height:9px;border-radius:50%;background:#12B76A;margin-right:6px;animation:qrlat 1.4s infinite}@keyframes qrlat{50%{opacity:.3}}';
   document.head.appendChild(cssQ);
-  /* En GitHub (fuera de la app) el QR se conecta solo, con un marco invisible de la app.
-     No pide correo: el servidor usa la clave del acta para crear y la llave del QR para lo demás. */
-  const URL_APP = 'https://script.google.com/macros/s/AKfycbyoH75Kg0fzxvcD5QbDART7HcjPL0rfR0QFx8SAkKVKhtlrbtJ4l2bvN5_57VJ2888-oQ/exec';
-  const puedeConectar = !window.CISADDE_APP && location.protocol === 'https:' && window.top === window;
-  let conexion = null, estadoCx = '', tCx = null, marco = null, destino = null, nQr = 0;
-  const pendientes = {};
-  const app = () => window.CISADDE_APP || conexion;
-  function delMarco(w) { // ¿el mensaje viene de dentro de nuestro marco?
-    for (let i = 0; w && marco && i < 6; i++) { if (w === marco.contentWindow) return true; if (w === w.parent) return false; w = w.parent; }
-    return false;
+  /* El QR usa una mini app aparte (apps-script-qr), abierta sin cuenta de Google y sin permisos sobre
+     Drive ni correo. Crear pide la clave del acta; consultar y cerrar, la llave que queda en este equipo. */
+  const API_QR = 'https://script.google.com/macros/s/AKfycbxm_u-9jbX0GWyaNMyDdISiozPeTo-SVAB6mxwSO3KAw3wf5cymw1pGnawYTNslT1ij/exec';
+  const PAGINA_QR = 'https://josergomezr05.github.io/Cisadde-Valoraciones/acta-participar.html#';
+  async function pedirQr(f, d) {
+    let x;
+    try { x = await (await fetch(API_QR, { method: 'POST', body: JSON.stringify({ f, d }) })).json(); }
+    catch (e) { throw new Error('no hay conexión con el servidor del QR. Revisa el internet e intenta de nuevo.'); }
+    if (x.e) throw new Error(x.e);
+    return x.r;
   }
-  function pedirQr(tipo, datos) {
-    return new Promise((ok, mal) => {
-      const id = 'q' + (++nQr), t = setTimeout(() => { delete pendientes[id]; mal(new Error('La app no respondió. Intenta de nuevo.')); }, 60000);
-      pendientes[id] = { ok, mal, t };
-      const extra = tipo === 'actaQrCrear' ? { clave: claveEscrita() } : { llave: (acta.qr && acta.qr.llave) || '' };
-      destino.w.postMessage({ cisaddeQr: 1, id, tipo, datos: Object.assign({}, datos, extra) }, destino.o);
-    });
-  }
-  window.addEventListener('message', ev => {
-    const m = ev.data;
-    if (!marco || !m || m.cisaddeQr !== 1 || !/^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(ev.origin) || !delMarco(ev.source)) return;
-    if (m.estado === 'listo') {
-      destino = { w: ev.source, o: ev.origin }; conexion = { pedir: pedirQr }; hayApp = true;
-      estadoCx = ''; clearTimeout(tCx); pintarQr(); vigilarQr(); return;
-    }
-    const p = pendientes[m.id]; if (!p) return;
-    delete pendientes[m.id]; clearTimeout(p.t);
-    if (m.error) p.mal(new Error(m.error)); else p.ok(m.resultado);
-  });
-  function autoQr() { if (puedeConectar && !marco && abierta()) conectarQr(); }
-  function conectarQr() {
-    if (marco) marco.closest('#qrConexion').remove();
-    const caja = document.createElement('div'); caja.id = 'qrConexion';
-    caja.innerHTML = '<iframe title="Conexión del QR" aria-hidden="true" tabindex="-1" src="' + URL_APP + '?conectar=1"></iframe>';
-    $('actaQrCard').appendChild(caja); marco = caja.querySelector('iframe');
-    estadoCx = 'conectando'; pintarQr();
-    clearTimeout(tCx); tCx = setTimeout(() => { if (!hayApp) { estadoCx = 'fallo'; pintarQr(); } }, 15000);
-  }
-  let hayApp = false, tQr = null, consultando = false;
+  const credencial = () => ({ token: acta.qr.token, llave: acta.qr.llave });
+  let tQr = null, consultando = false;
   function dibujarQR(div, texto) {
     const hacer = () => { try { div.innerHTML = ''; new window.QRCode(div, { text: texto, width: 200, height: 200, correctLevel: window.QRCode.CorrectLevel.M }); } catch (e) { div.textContent = 'Sin QR: usa el enlace.'; } };
     if (window.QRCode) return hacer();
@@ -9054,16 +9026,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   }
   function pintarQr() {
     const c = $('actaQrCuerpo'), q = acta.qr;
-    if (!hayApp) {
-      c.innerHTML = '<p class="tag-note">Cada profesional y cada papá escanea un código QR con su celular, escribe su nombre, <b>graba o escribe su aporte</b> y <b>firma con el dedo</b>. Todo llega solo a esta acta.</p><div class="acta-fila-acc">' +
-        (estadoCx === 'conectando' ? '<span class="tag-note">⏳ Preparando el QR…</span>' : '') +
-        (puedeConectar && estadoCx !== 'conectando' ? '<button class="btn primary" type="button" id="qrActivar">📱 ' + (estadoCx === 'fallo' ? 'Reintentar' : 'Activar el QR') + '</button>' : '') +
-        (estadoCx === 'fallo' ? '<a class="btn ghost acta-ia" href="https://accounts.google.com/" target="_blank" rel="noopener">Iniciar sesión en Google</a>' : '') +
-        (estadoCx !== 'conectando' ? '<a class="btn ghost acta-ia" href="' + URL_APP + '" target="_blank" rel="noopener">Abrir la app CISADDE</a>' : '') + '</div>' +
-        (estadoCx === 'fallo' ? '<p class="tag-note">No se pudo conectar. Inicia sesión en Google (Gmail) en este navegador y toca <b>Reintentar</b>.</p>' : '');
-      if ($('qrActivar')) $('qrActivar').onclick = conectarQr;
-      return;
-    }
+    if (q && String(q.url).indexOf(PAGINA_QR) !== 0) q.abierta = false; // QR de la versión anterior: ya no sirve
     if (!q) {
       c.innerHTML = '<p class="tag-note" style="margin-top:0">Muestra el código en la reunión: cada asistente lo escanea, pone su nombre, <b>graba o escribe su aporte</b> al desarrollo y <b>firma con el dedo</b>. Lo de cada uno aparece aquí con su nombre. Al terminar, toca <b>Finalizar reunión</b> y el QR ya no sirve más.</p>' +
         '<div class="acta-fila-acc"><button class="btn primary" type="button" id="qrCrear">📱 Crear código QR de la reunión</button></div>';
@@ -9078,7 +9041,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     c.innerHTML = q.abierta
       ? '<div class="qr-grid"><div><div class="qr-caja" id="qrDibujo">QR…</div></div><div>' +
         '<p style="margin:0 0 6px;"><span class="qr-vivo"></span><b>Reunión abierta</b> · ' + l.length + ' participante' + (l.length === 1 ? '' : 's') + '</p>' +
-        '<p class="tag-note" style="margin:0 0 8px;">Escanéenlo con la cámara del celular. Se pide entrar con una cuenta de Google (Gmail).</p>' +
+        '<p class="tag-note" style="margin:0 0 8px;">Escanéenlo con la cámara del celular. No necesitan cuenta ni instalar nada.</p>' +
         '<div class="acta-fila-acc"><button class="btn ghost acta-ia" type="button" id="qrCopiar">🔗 Copiar enlace</button><button class="btn ghost acta-ia" type="button" id="qrWa">💬 WhatsApp</button>' +
         '<button class="btn ghost acta-ia" type="button" id="qrGrande">🔍 Mostrar grande</button></div>' +
         '<div class="acta-fila-acc"><button class="btn dark" type="button" id="qrCerrar">⏹ Finalizar reunión y cerrar el QR</button></div></div></div>' + lista
@@ -9102,8 +9065,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   async function crearQr() {
     const b = $('qrCrear') || $('qrOtro'); if (b) { b.disabled = true; b.textContent = '⏳ Creando…'; }
     try {
-      const r = await app().pedir('actaQrCrear', { numero: acta.numero, fecha: fecha(acta.fecha), lugar: acta.lugar, objetivo: acta.objetivo });
-      acta.qr = { token: r.token, llave: r.llave, url: r.url, abierta: true, participantes: [], aportes: (acta.qr && acta.qr.aportes) || {} };
+      const r = await pedirQr('crear', { clave: claveEscrita(), numero: acta.numero, fecha: fecha(acta.fecha), lugar: acta.lugar, objetivo: acta.objetivo });
+      acta.qr = { token: r.token, llave: r.llave, url: PAGINA_QR + r.token, abierta: true, participantes: [], aportes: (acta.qr && acta.qr.aportes) || {} };
       guardar(); pintarQr(); vigilarQr();
       estado('📱 Código QR listo. Muéstralo en la reunión.');
     } catch (e) { estado('No se pudo crear el QR: ' + ((e && e.message) || e), true); if (b) { b.disabled = false; b.textContent = '📱 Crear código QR de la reunión'; } }
@@ -9111,7 +9074,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   async function cerrarQr() {
     if (!confirm('¿Finalizar la reunión?\n\nEl código QR se cierra y nadie más podrá entrar ni cambiar su aporte o su firma.')) return;
     const b = $('qrCerrar'); b.disabled = true; b.textContent = '⏳ Cerrando…';
-    try { const r = await app().pedir('actaQrCerrar', { token: acta.qr.token }); aplicarQr(r, true); estado('🔒 Reunión finalizada: el QR ya no se puede usar. Revisa el acta y descárgala.'); }
+    try { const r = await pedirQr('cerrar', credencial()); aplicarQr(r, true); estado('🔒 Reunión finalizada: el QR ya no se puede usar. Revisa el acta y descárgala.'); }
     catch (e) { estado('No se pudo cerrar el QR: ' + ((e && e.message) || e), true); b.disabled = false; b.textContent = '⏹ Finalizar reunión y cerrar el QR'; }
   }
   const clave = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -9148,15 +9111,12 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     if (consultando || !acta.qr || !acta.qr.abierta || sec.hidden || sec.classList.contains('acta-cerrada')) return;
     consultando = true;
     const tengo = {}; (acta.qr.participantes || []).forEach(p => { tengo[p.pid] = p.hora; });
-    try { aplicarQr(await app().pedir('actaQrEstado', { token: acta.qr.token, tengo })); } catch (e) {} finally { consultando = false; }
+    const token = acta.qr.token;
+    try { const r = await pedirQr('estado', Object.assign(credencial(), { tengo })); if (acta.qr && acta.qr.token === token) aplicarQr(r); }
+    catch (e) { if (/venció/.test(e.message) && acta.qr && acta.qr.token === token) { acta.qr.abierta = false; guardar(); pintarQr(); clearInterval(tQr); } } finally { consultando = false; }
   }
-  function vigilarQr() { clearInterval(tQr); if (hayApp && acta.qr && acta.qr.abierta) { tQr = setInterval(consultarQr, 5000); consultarQr(); } }
-  nav.addEventListener('click', () => {
-    if (hayApp) vigilarQr();
-    else autoQr();
-  });
-  pintarQr();
-  try { if (app() && app().listo) app().listo.then(ok => { hayApp = !!ok; pintarQr(); if (hayApp) vigilarQr(); }); } catch (e) {}
+  function vigilarQr() { clearInterval(tQr); if (acta.qr && acta.qr.abierta) { tQr = setInterval(consultarQr, 5000); consultarQr(); } }
+  nav.addEventListener('click', vigilarQr);
 
   function pintarTodo() { pintarCampos(); pintarTablas(); pintarVista(); pintarQr(); vigilarQr(); }
   pintarTodo();
