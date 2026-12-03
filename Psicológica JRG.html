@@ -8476,7 +8476,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   const hoy = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
   const leer = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
   function vacia(numero) {
-    return { numero: numero || '', fecha: hoy(), ciudad: '', lugar: '', horaIni: '', horaFin: '', objetivo: '',
+    return { numero: numero || '', paciente: '', fecha: hoy(), ciudad: '', lugar: '', horaIni: '', horaFin: '', objetivo: '',
       asistentes: filas(3, () => ({ nombre: '', cargo: '' })), advertencia: ADVERTENCIA, temas: filas(4, () => ({ tema: '', responsable: '' })),
       desarrollo: '', compromisos: filas(4, () => ({ tarea: '', responsable: '', fCumpl: '', fSeg: '' })), firmas: filas(3, () => ({ nombre: '', cargo: '', firma: '' })),
       elaboro: { nombre: '', cargo: '' }, mejorada: false };
@@ -8544,7 +8544,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     '<button class="btn ghost" type="button" id="actaCopiar">📋 Copiar texto</button><button class="btn ghost" type="button" id="actaNueva">🆕 Nueva acta</button></div></div>' +
     '<p class="tag-note" id="actaEstado" style="margin-bottom:14px;display:none;"></p>' +
     '<div class="card"><div class="card-head"><h3>Datos de la reunión</h3></div><div class="grid cols-3">' +
-    campo('numero', 'Acta número') + campo('fecha', 'Fecha', 'date') + campo('ciudad', 'Ciudad') + campo('lugar', 'Lugar de reunión') +
+    campo('numero', 'Acta número') + campo('paciente', 'Nombre del paciente', 'text', 'placeholder="Si la reunión es sobre un paciente"') + campo('fecha', 'Fecha', 'date') + campo('ciudad', 'Ciudad') + campo('lugar', 'Lugar de reunión') +
     campo('horaIni', 'Hora inicio', 'time') + campo('horaFin', 'Hora fin', 'time') + '</div></div>' +
     '<div class="card no-print" id="actaQrCard"><div class="card-head"><h3>📱 Participación con código QR</h3><span class="sub">Profesionales y papás desde su celular</span></div><div id="actaQrCuerpo"></div></div>' +
     '<div class="card"><div class="card-head"><h3>1. Objetivo(s) de la reunión</h3></div><label class="field"><span class="lbl">Objetivo</span>' +
@@ -8719,7 +8719,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   }
   function hojas() {
     const a = acta;
-    const p1 = encabezado() + '<p class="num">ACTA NÚMERO: ' + t(a.numero) + '</p>' +
+    const p1 = encabezado() + '<p class="num">ACTA NÚMERO: ' + t(a.numero) + (a.paciente ? '<br>PACIENTE: ' + t(a.paciente) : '') + '</p>' +
       '<table><tr><td class="sec" style="width:52%">1. OBJETIVO (S) DE LA REUNIÓN</td><td class="lbl">Fecha</td><td>' + t(fecha(a.fecha)) + '</td></tr>' +
       '<tr><td rowspan="4" class="texto">' + t(a.objetivo) + '</td><td class="lbl">Ciudad</td><td>' + t(a.ciudad) + '</td></tr>' +
       '<tr><td class="lbl">Lugar de reunión</td><td>' + t(a.lugar) + '</td></tr><tr><td class="lbl">Hora Inicio</td><td>' + t(hora(a.horaIni)) + '</td></tr>' +
@@ -8879,7 +8879,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     const firmasPng = await Promise.all(acta.firmas.map(x => x.firma ? aPng(x.firma, 1450000, 430000) : null));
     const a = acta, sep = par('', { after: 200 }), salto = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
     const T = (cols, filasX) => tabla(cols, filasX, { color: '000000' });
-    let cuerpo = par(b('ACTA NÚMERO: ') + r(a.numero), { after: 160 });
+    let cuerpo = par(b('ACTA NÚMERO: ') + r(a.numero) + (a.paciente ? b('\nPACIENTE: ') + r(a.paciente) : ''), { after: 160 });
     cuerpo += T([4900, 2200, 2538], [
       fila([cab(4900, '1. OBJETIVO (S) DE LA REUNIÓN'), c(2200, par(b('Fecha'))), c(2538, par(r(fecha(a.fecha))))]),
       fila([c(4900, par(r(a.objetivo), { jc: 'both' }), { vmerge: 'inicio' }), c(2200, par(b('Ciudad'))), c(2538, par(r(a.ciudad)))]),
@@ -8940,7 +8940,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   $('actaWord').onclick = (e) => descargar('word', e.currentTarget);
   $('actaCopiar').onclick = async (e) => {
     const a = acta, l = [];
-    l.push('ACTA DE REUNIÓN N° ' + (a.numero || ''), 'Fecha: ' + fecha(a.fecha) + ' · Ciudad: ' + a.ciudad + ' · Lugar: ' + a.lugar + ' · Hora: ' + hora(a.horaIni) + ' a ' + hora(a.horaFin), '',
+    l.push('ACTA DE REUNIÓN N° ' + (a.numero || ''), ...(a.paciente ? ['Paciente: ' + a.paciente] : []), 'Fecha: ' + fecha(a.fecha) + ' · Ciudad: ' + a.ciudad + ' · Lugar: ' + a.lugar + ' · Hora: ' + hora(a.horaIni) + ' a ' + hora(a.horaFin), '',
       '1. OBJETIVO: ' + a.objetivo, '', '2. ASISTENTES:', ...a.asistentes.filter(x => x.nombre).map(x => '- ' + x.nombre + (x.cargo ? ' (' + x.cargo + ')' : '')), '',
       '3. ORDEN DEL DÍA:', ...a.temas.filter(x => x.tema).map((x, i) => (i + 1) + '. ' + x.tema + (x.responsable ? ' — ' + x.responsable : '')), '',
       '4. DESARROLLO Y CONCLUSIONES:', a.desarrollo, '', '5. COMPROMISOS:', ...a.compromisos.filter(x => x.tarea).map(x => '- ' + x.tarea + (x.responsable ? ' · ' + x.responsable : '') + (x.fCumpl ? ' · ' + fecha(x.fCumpl) : '')));
