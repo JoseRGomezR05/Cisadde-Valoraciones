@@ -8984,7 +8984,9 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
      Al escribir una clave válida, el Acta queda abierta en ese equipo 12 horas. */
   const HUELLAS = ['323976ffc39731c48398646560cf470636b9e39c8c807e1e0ecc6b13db9a993b', '057f47fb455127c423a98372f4cf613aeff2feb1bb897bee9393626c3c196f35'];
   const CLAVE_ABIERTA = 'cisadde.acta.abierta', HORAS = 12;
-  const abierta = () => { try { return Number(localStorage.getItem(CLAVE_ABIERTA) || 0) > Date.now(); } catch (e) { return false; } };
+  const CLAVE_LLAVE = 'cisadde.acta.llave'; // la clave escrita, mientras el acta esté abierta (la usa el QR en GitHub)
+  const claveEscrita = () => { try { return localStorage.getItem(CLAVE_LLAVE) || ''; } catch (e) { return ''; } };
+  const abierta = () => { try { return Number(localStorage.getItem(CLAVE_ABIERTA) || 0) > Date.now() && !!claveEscrita(); } catch (e) { return false; } };
   async function huella(s) {
     const datos = new TextEncoder().encode('cisadde-acta|' + String(s || '').trim().toUpperCase());
     const h = await crypto.subtle.digest('SHA-256', datos);
@@ -9013,13 +9015,13 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     let ok = false;
     try { ok = HUELLAS.indexOf(await huella(v)) >= 0; } catch (e) { err.textContent = 'Este navegador no puede comprobar la clave. Ábrelo desde el enlace https o la app.'; err.style.display = ''; return; }
     if (!ok) { err.textContent = 'Clave incorrecta.'; err.style.display = ''; $('actaClave').select(); return; }
-    try { localStorage.setItem(CLAVE_ABIERTA, String(Date.now() + HORAS * 3600000)); } catch (e) {}
+    try { localStorage.setItem(CLAVE_ABIERTA, String(Date.now() + HORAS * 3600000)); localStorage.setItem(CLAVE_LLAVE, v.trim()); } catch (e) {}
     err.style.display = 'none'; $('actaClave').value = '';
-    aplicarCandado();
+    aplicarCandado(); autoQr();
   }
   $('actaEntrar').onclick = probarClave;
   $('actaClave').addEventListener('keydown', e => { if (e.key === 'Enter') probarClave(); });
-  btnCerrar.onclick = () => { try { localStorage.removeItem(CLAVE_ABIERTA); } catch (e) {} aplicarCandado(); };
+  btnCerrar.onclick = () => { try { localStorage.removeItem(CLAVE_ABIERTA); localStorage.removeItem(CLAVE_LLAVE); } catch (e) {} aplicarCandado(); };
   nav.addEventListener('click', () => { aplicarCandado(); if (sec.classList.contains('acta-cerrada')) setTimeout(() => $('actaClave').focus(), 50); });
 
   /* ---------- 📱 Participación con QR ----------
@@ -9031,14 +9033,14 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     '.qr-caja{background:#fff;padding:10px;border-radius:14px;border:1px solid var(--border,#D5E2EC);width:220px;height:220px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#5B7891}' +
     '.qr-lista{margin:8px 0 0;padding:0;list-style:none}.qr-lista li{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line,#E2E8F0);font-size:13.5px}' +
     '.qr-lista img{height:26px;max-width:80px}.qr-lista .q-nom{font-weight:700}.qr-lista .q-dim{color:var(--text-dim);font-size:12.5px}' +
-    '#qrConexion{margin-top:12px}#qrConexion iframe{width:100%;height:330px;border:1px solid var(--border,#D5E2EC);border-radius:14px;background:#fff}#qrConexion.oculta{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}' +
+    '#qrConexion{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}#qrConexion iframe{width:300px;height:200px;border:0}' +
     '.qr-vivo{display:inline-block;width:9px;height:9px;border-radius:50%;background:#12B76A;margin-right:6px;animation:qrlat 1.4s infinite}@keyframes qrlat{50%{opacity:.3}}';
   document.head.appendChild(cssQ);
-  /* En GitHub (fuera de la app) el QR se activa con un marco de la app: la persona entra
-     con su correo autorizado y desde ahí solo se puede crear, consultar y cerrar el QR. */
+  /* En GitHub (fuera de la app) el QR se conecta solo, con un marco invisible de la app.
+     No pide correo: el servidor usa la clave del acta para crear y la llave del QR para lo demás. */
   const URL_APP = 'https://script.google.com/macros/s/AKfycbyoH75Kg0fzxvcD5QbDART7HcjPL0rfR0QFx8SAkKVKhtlrbtJ4l2bvN5_57VJ2888-oQ/exec';
   const puedeConectar = !window.CISADDE_APP && location.protocol === 'https:' && window.top === window;
-  let conexion = null, marco = null, destino = null, nQr = 0;
+  let conexion = null, estadoCx = '', tCx = null, marco = null, destino = null, nQr = 0;
   const pendientes = {};
   const app = () => window.CISADDE_APP || conexion;
   function delMarco(w) { // ¿el mensaje viene de dentro de nuestro marco?
@@ -9049,28 +9051,29 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     return new Promise((ok, mal) => {
       const id = 'q' + (++nQr), t = setTimeout(() => { delete pendientes[id]; mal(new Error('La app no respondió. Intenta de nuevo.')); }, 60000);
       pendientes[id] = { ok, mal, t };
-      destino.w.postMessage({ cisaddeQr: 1, id, tipo, datos }, destino.o);
+      const extra = tipo === 'actaQrCrear' ? { clave: claveEscrita() } : { llave: (acta.qr && acta.qr.llave) || '' };
+      destino.w.postMessage({ cisaddeQr: 1, id, tipo, datos: Object.assign({}, datos, extra) }, destino.o);
     });
   }
   window.addEventListener('message', ev => {
     const m = ev.data;
     if (!marco || !m || m.cisaddeQr !== 1 || !/^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(ev.origin) || !delMarco(ev.source)) return;
-    const caja = $('qrConexion');
-    if (m.estado === 'entrar') { caja.classList.remove('oculta'); return; }
     if (m.estado === 'listo') {
       destino = { w: ev.source, o: ev.origin }; conexion = { pedir: pedirQr }; hayApp = true;
-      caja.classList.add('oculta'); pintarQr(); vigilarQr(); return;
+      estadoCx = ''; clearTimeout(tCx); pintarQr(); vigilarQr(); return;
     }
     const p = pendientes[m.id]; if (!p) return;
     delete pendientes[m.id]; clearTimeout(p.t);
     if (m.error) p.mal(new Error(m.error)); else p.ok(m.resultado);
   });
+  function autoQr() { if (puedeConectar && !marco && abierta()) conectarQr(); }
   function conectarQr() {
     if (marco) marco.closest('#qrConexion').remove();
     const caja = document.createElement('div'); caja.id = 'qrConexion';
-    caja.innerHTML = '<iframe title="Activar el QR" src="' + URL_APP + '?conectar=1"></iframe>' +
-      '<p class="tag-note">¿El recuadro sale vacío o con error? Inicia sesión en Google (Gmail) en este navegador y toca otra vez <b>Activar el QR</b>. Si sigue igual, <a href="' + URL_APP + '" target="_blank" rel="noopener">abre la app CISADDE</a> y crea el QR desde allá.</p>';
+    caja.innerHTML = '<iframe title="Conexión del QR" aria-hidden="true" tabindex="-1" src="' + URL_APP + '?conectar=1"></iframe>';
     $('actaQrCard').appendChild(caja); marco = caja.querySelector('iframe');
+    estadoCx = 'conectando'; pintarQr();
+    clearTimeout(tCx); tCx = setTimeout(() => { if (!hayApp) { estadoCx = 'fallo'; pintarQr(); } }, 15000);
   }
   let hayApp = false, tQr = null, consultando = false;
   function dibujarQR(div, texto) {
@@ -9083,9 +9086,12 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     const c = $('actaQrCuerpo'), q = acta.qr;
     if (!hayApp) {
       c.innerHTML = '<p class="tag-note">Cada profesional y cada papá escanea un código QR con su celular, escribe su nombre, <b>graba o escribe su aporte</b> y <b>firma con el dedo</b>. Todo llega solo a esta acta.</p><div class="acta-fila-acc">' +
-        (puedeConectar ? '<button class="btn primary" type="button" id="qrActivar">📱 Activar el QR' + (q && q.abierta ? ' (reunión abierta)' : '') + '</button>' : '') +
-        '<a class="btn ghost acta-ia" href="' + URL_APP + '" target="_blank" rel="noopener">Abrir la app CISADDE</a></div>';
-      if (puedeConectar) $('qrActivar').onclick = conectarQr;
+        (estadoCx === 'conectando' ? '<span class="tag-note">⏳ Preparando el QR…</span>' : '') +
+        (puedeConectar && estadoCx !== 'conectando' ? '<button class="btn primary" type="button" id="qrActivar">📱 ' + (estadoCx === 'fallo' ? 'Reintentar' : 'Activar el QR') + '</button>' : '') +
+        (estadoCx === 'fallo' ? '<a class="btn ghost acta-ia" href="https://accounts.google.com/" target="_blank" rel="noopener">Iniciar sesión en Google</a>' : '') +
+        (estadoCx !== 'conectando' ? '<a class="btn ghost acta-ia" href="' + URL_APP + '" target="_blank" rel="noopener">Abrir la app CISADDE</a>' : '') + '</div>' +
+        (estadoCx === 'fallo' ? '<p class="tag-note">No se pudo conectar. Inicia sesión en Google (Gmail) en este navegador y toca <b>Reintentar</b>.</p>' : '');
+      if ($('qrActivar')) $('qrActivar').onclick = conectarQr;
       return;
     }
     if (!q) {
@@ -9127,7 +9133,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     const b = $('qrCrear') || $('qrOtro'); if (b) { b.disabled = true; b.textContent = '⏳ Creando…'; }
     try {
       const r = await app().pedir('actaQrCrear', { numero: acta.numero, fecha: fecha(acta.fecha), lugar: acta.lugar, objetivo: acta.objetivo });
-      acta.qr = { token: r.token, url: r.url, abierta: true, participantes: [], aportes: (acta.qr && acta.qr.aportes) || {} };
+      acta.qr = { token: r.token, llave: r.llave, url: r.url, abierta: true, participantes: [], aportes: (acta.qr && acta.qr.aportes) || {} };
       guardar(); pintarQr(); vigilarQr();
       estado('📱 Código QR listo. Muéstralo en la reunión.');
     } catch (e) { estado('No se pudo crear el QR: ' + ((e && e.message) || e), true); if (b) { b.disabled = false; b.textContent = '📱 Crear código QR de la reunión'; } }
@@ -9177,7 +9183,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   function vigilarQr() { clearInterval(tQr); if (hayApp && acta.qr && acta.qr.abierta) { tQr = setInterval(consultarQr, 5000); consultarQr(); } }
   nav.addEventListener('click', () => {
     if (hayApp) vigilarQr();
-    else if (puedeConectar && !marco && acta.qr && acta.qr.abierta && abierta()) conectarQr(); // había una reunión abierta: se reconecta sola
+    else autoQr();
   });
   pintarQr();
   try { if (app() && app().listo) app().listo.then(ok => { hayApp = !!ok; pintarQr(); if (hayApp) vigilarQr(); }); } catch (e) {}
