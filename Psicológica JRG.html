@@ -8952,7 +8952,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   /* ---------- 🔒 Clave para entrar al Acta ----------
      En el código solo van las huellas (SHA-256) de las claves, no las claves.
      Al escribir una clave válida, el Acta queda abierta en ese equipo 12 horas. */
-  const HUELLAS = ['323976ffc39731c48398646560cf470636b9e39c8c807e1e0ecc6b13db9a993b', '057f47fb455127c423a98372f4cf613aeff2feb1bb897bee9393626c3c196f35'];
+  const HUELLAS = ['77085d97b5679a1cd50f9a9c4dfbfb59d553ba90a516ecda0a5c0b56181026cf', '374571df77e8ca94c8e0254cd780d601aa80ca76f3aa0bea4b5cbdb397b1c84a', '0d177380a8c1033db1c57f057d0a753e12a6ee0e7bc0244b526e5600e584da7b', '83d1821e3f9bbe281bc2091fff6b2fce13a0b5d6710275b84424313eca8f2889'];
   const CLAVE_ABIERTA = 'cisadde.acta.abierta', HORAS = 12;
   const CLAVE_LLAVE = 'cisadde.acta.llave'; // la clave escrita, mientras el acta esté abierta (la pide el servidor para crear el QR)
   const claveEscrita = () => { try { return localStorage.getItem(CLAVE_LLAVE) || ''; } catch (e) { return ''; } };
