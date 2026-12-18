@@ -7165,6 +7165,9 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     '@media (pointer:coarse) and (max-height:540px) and (min-width:881px){' +
     '.sidebar{position:fixed;left:-260px;z-index:50;transition:left .2s ease;box-shadow:0 0 40px rgba(0,0,0,.3);height:100%}' +
     '.sidebar.open{left:0}.menu-btn{display:inline-flex}}' +
+    // La barra azul no cabía en el celular y ensanchaba toda la página (tapaba botones, como "Guardar firma")
+    '@media (max-width:600px){.topbar .pill-inst,.topbar .crumb{display:none}.topbar{gap:8px;padding-left:10px;padding-right:10px}.topbar-right{gap:6px;flex:none}' +
+    '.topbar>*{min-width:0}.topbar h1{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.topbar .menu-btn{flex:none}.topbar .ep-lbl,.topbar .cz-buscar-btn .t{display:none}}' +
     '@media print{#cz-mnav{display:none!important}}';
   document.head.appendChild(css);
 
@@ -8915,6 +8918,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
      en todos los recibidos.
    · PDF y Word se activan cuando no falta nada. Lo llenado queda en este
      equipo (cisadde.materiales); en la app también se guarda en Drive.
+   · Al enviar (o descargar) la entrega le llega a la coordinación, que con
+     su clave ve quién firmó, quién falta y baja el PDF o Word de cada uno.
    Usa la firma de herramientas/acta.js (window.CISADDE_FIRMA) y el
    generador de Word de evoluciones.js (window.CISADDE_DOC).
    Fuente: herramientas/materiales.js → node herramientas/insertar-materiales.js
@@ -8926,15 +8931,15 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   const AREAS = ['Psicología', 'Fonoaudiología', 'Terapia ocupacional', 'Integración sensorial', 'Fisioterapia', 'Taller'];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const leer = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
-  const hoy = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+  const hoy = ms => { const t = ms ? new Date(ms) : new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
   const fecha = iso => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; };
   const copia = o => JSON.parse(JSON.stringify(o));
   const azar = () => Math.random().toString(36).slice(2, 12).padEnd(10, '0');
-  const vacia = s => ({ sede: s || '', area: '', nombre: '', marcas: {} });
+  const vacia = s => ({ sede: s || '', area: '', nombre: '', marcas: {}, eid: azar() + azar(), enviado: '' }); // enviado: huella de lo último que recibió la coordinación
 
   let lista = leer(CLAVE_LISTA);                       // { ver, codigo, vigente, sedes:[{id,nombre,entrega,items:[{id,articulo,cantidad,presentacion}]}] }
   let d = Object.assign(vacia(), leer(CLAVE) || {});   // marcas[itemId] = { ok:'si'|'no', fecha, firma, de }
-  let ed = null, edSede = 0, cambiado = false, tGuardar = null; // ed: copia de la lista que edita la coordinación
+  let coord = false, panel = null, ed = null, edSede = 0, cambiado = false, tGuardar = null; // ed: copia de la lista que edita la coordinación
   const guardar = () => { clearTimeout(tGuardar); tGuardar = setTimeout(() => { try { localStorage.setItem(CLAVE, JSON.stringify(d)); } catch (e) {} }, 200); };
   const llave = v => { try { if (v === undefined) return sessionStorage.getItem(LLAVE) || ''; if (v) sessionStorage.setItem(LLAVE, v); else sessionStorage.removeItem(LLAVE); } catch (e) {} return v || ''; };
   async function pedir(f, x) {
@@ -8957,6 +8962,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     '.mat-ed{display:grid;grid-template-columns:minmax(140px,2fr) 84px minmax(110px,1.2fr) auto;gap:8px;padding:5px 0;align-items:center}.mat-ed .x,.mat-ed .sube{border:0;background:none;color:inherit;font-size:16px;cursor:pointer;padding:8px}.mat-ed .x{color:var(--red,#B42318)}.mat-ed .sube:disabled{opacity:.25}' +
     '@media(max-width:820px){.mat-fila{grid-template-columns:1fr auto}.mat-fila .mat-f{grid-column:1}.mat-fila .mat-firma{grid-column:1/-1}.mat-fila .mat-f:empty,.mat-fila .mat-firma:empty{display:none}}' +
     '@media(max-width:620px){.mat-ed{grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line,#E2E8F0);padding:10px 0}.mat-ed input:first-child{grid-column:1/-1}.mat-ed span{grid-column:1/-1;text-align:right}}' +
+    '.mat-per{display:flex;justify-content:space-between;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:10px 4px;border-bottom:1px solid var(--line,#E2E8F0)}.mat-per b{display:block;font-size:14px}.mat-per small{color:var(--text-dim);font-size:12.5px}' +
+    '.mat-falta{margin:0;padding-left:20px;columns:2 240px}.mat-falta li{padding:3px 0;break-inside:avoid}' +
     // Hoja carta horizontal (1056 × 816 px) igual al formato R-AMI-039
     '.mat-vista{overflow:hidden;background:#E9EEF2;border-radius:12px;padding:12px}.mat-vista>div{transform-origin:top left}' +
     '.mat-pag{width:1056px;min-height:816px;box-sizing:border-box;background:#fff;color:#000;padding:38px 57px;margin:0 0 14px;font:13.5px/1.25 Verdana,Geneva,sans-serif}' +
@@ -8976,19 +8983,20 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   const sec = document.createElement('section');
   sec.className = 'view'; sec.id = 'view-materiales'; sec.hidden = true;
   sec.innerHTML =
-    '<div class="page-head"><div><h2>Entrega de materiales</h2><p>Escribe tu área y tu nombre, marca lo que recibiste y firma. Al terminar, descarga el formato en PDF o en Word.</p></div>' +
-    '<div class="btn-row"><button class="btn dark" type="button" id="matPdf">⬇️ PDF</button><button class="btn dark" type="button" id="matWord">⬇️ Word</button>' +
-    '<button class="btn ghost" type="button" id="matNueva">🆕 Nueva entrega</button><button class="btn ghost" type="button" id="matClaveBtn">🔑 Modificar la lista</button></div></div>' +
+    '<div class="page-head"><div><h2>Entrega de materiales</h2><p>Escribe tu área y tu nombre, marca lo que recibiste y firma. Al terminar, envíalo a la coordinación y descárgalo en PDF o en Word.</p></div>' +
+    '<div class="btn-row"><button class="btn primary" type="button" id="matEnviar">📤 Enviar a la coordinación</button><button class="btn dark" type="button" id="matPdf">⬇️ PDF</button><button class="btn dark" type="button" id="matWord">⬇️ Word</button>' +
+    '<button class="btn ghost" type="button" id="matNueva">🆕 Nueva entrega</button><button class="btn ghost" type="button" id="matClaveBtn">🔑 Coordinación</button></div></div>' +
     '<p class="tag-note" id="matEstado" role="status" style="margin-bottom:14px;display:none;"></p>' +
-    '<div class="card" id="matCandado" hidden><div class="card-head"><h3>🔑 Modificar la lista</h3><span class="sub">Solo la coordinación</span></div>' +
+    '<div class="card" id="matCandado" hidden><div class="card-head"><h3>🔑 Coordinación</h3><span class="sub">Ver quién firmó y modificar la lista</span></div>' +
     '<label class="field"><span class="lbl">Clave</span><input class="input" id="matClave" type="password" autocomplete="off" style="max-width:280px"></label>' +
     '<div class="mat-acc"><button class="btn primary" type="button" id="matEntrar">Entrar</button><button class="btn ghost" type="button" id="matCancelar">Cancelar</button></div></div>' +
-    '<div id="matEditor" hidden></div>' +
+    '<div id="matTabs" class="mat-acc" style="margin:0 0 14px" hidden><button class="btn" type="button" data-t="panel">👥 Quién firmó y quién falta</button><button class="btn" type="button" data-t="editor">📝 Modificar la lista</button><button class="btn ghost" type="button" data-t="salir">🔒 Salir</button></div>' +
+    '<div id="matPanel" hidden></div><div id="matEditor" hidden></div>' +
     '<div id="matLlenar"><div class="card"><div class="card-head"><h3>Quién recibe</h3></div><div class="grid cols-2">' +
     '<label class="field" id="matSedeCaja"><span class="lbl">Sede</span><select class="input" id="matSede"></select></label>' +
     '<label class="field"><span class="lbl">Área</span><input class="input" id="matArea" list="matAreas" autocomplete="off"><datalist id="matAreas">' + AREAS.map(a => '<option value="' + a + '">').join('') + '</datalist></label>' +
     '<label class="field"><span class="lbl">Nombre de terapeuta que recibe</span><input class="input" id="matNombre" autocomplete="off"></label></div>' +
-    '<p class="tag-note" id="matEntrega" style="margin-top:10px"></p></div>' +
+    '<p class="tag-note" id="matEntrega" style="margin-top:10px"></p><p class="tag-note" style="margin-top:8px">Al enviar o descargar, tu nombre, tu área y tu firma le llegan a la coordinación.</p></div>' +
     '<div class="card"><div class="card-head"><h3>Artículos</h3><span class="sub" id="matCuenta"></span></div><div class="mat-acc" style="margin:0 0 6px">' +
     '<button class="btn ghost mat-mini" type="button" id="matTodos">✅ Marcar todos como recibidos</button><button class="btn ghost mat-mini" type="button" id="matFirmarTodos">✍️ Firmar todos los recibidos</button></div><div id="matItems"></div></div>' +
     '<div class="card"><div class="card-head"><h3>Vista previa</h3><span class="sub">Así sale en el PDF y en el Word</span></div><div class="mat-vista"><div id="matVista"></div></div></div></div>';
@@ -9016,9 +9024,11 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   }
   function pintarAvance() {
     const f = faltantes(), its = sede().items;
-    $('matPdf').disabled = $('matWord').disabled = !!f.length || !!ed;
+    const env = !f.length && d.enviado === huella();
+    $('matPdf').disabled = $('matWord').disabled = !!f.length; $('matEnviar').disabled = !!f.length || env;
+    $('matEnviar').textContent = env ? '✅ Enviada a la coordinación' : '📤 Enviar a la coordinación';
     $('matCuenta').textContent = its.length ? recibidos().length + ' de ' + its.length + ' recibidos' : '';
-    if (!ed) estado(f.length ? 'Para descargar falta: ' + f.join(', ') + '.' : '✅ Todo listo. Ya puedes descargar en PDF o en Word.');
+    if (!coord) estado(f.length ? 'Para terminar falta: ' + f.join(', ') + '.' : env ? '✅ La coordinación ya recibió tu entrega. Puedes descargarla en PDF o en Word.' : d.enviado ? 'Cambiaste algo después de enviarla. Envíala otra vez a la coordinación.' : '✅ Todo listo. Envíala a la coordinación y descárgala si quieres.');
     pintarVista();
   }
   function pintarItems() {
@@ -9072,31 +9082,103 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   /* ---------- La lista (la misma para todos) ---------- */
   function usar(l) { lista = l; try { localStorage.setItem(CLAVE_LISTA, JSON.stringify(l)); } catch (e) {} }
   async function cargar() {
-    try { const l = await pedir('materiales'); if (!lista || l.ver !== lista.ver) { usar(l); if (!ed) pintar(); } }
+    try { const l = await pedir('materiales'); if (!lista || l.ver !== lista.ver) { usar(l); if (!coord) pintar(); } }
     catch (e) {
       if (!lista) $('matItems').innerHTML = '<p class="tag-note">No se pudo cargar la lista. ' + esc(e.message) + '</p>';
-      else if (!ed) estado('Sin conexión: se muestra la última lista guardada en este equipo.', true);
+      else if (!coord) estado('Sin conexión: se muestra la última lista guardada en este equipo.', true);
     }
   }
 
   /* ---------- 🔑 Coordinación: modificar la lista ---------- */
   function mostrar(que) {
-    $('matCandado').hidden = que !== 'clave'; $('matEditor').hidden = que !== 'editor';
-    ['matLlenar', 'matClaveBtn', 'matNueva', 'matPdf', 'matWord'].forEach(i => { $(i).hidden = que === 'editor'; });
+    $('matCandado').hidden = que !== 'clave'; $('matEditor').hidden = que !== 'editor'; $('matPanel').hidden = que !== 'panel'; $('matTabs').hidden = !coord;
+    ['matLlenar', 'matClaveBtn', 'matNueva', 'matPdf', 'matWord', 'matEnviar'].forEach(i => { $(i).hidden = coord; });
+    $('matTabs').querySelectorAll('[data-t]').forEach(b => { if (b.dataset.t !== 'salir') { b.classList.toggle('primary', b.dataset.t === que); b.classList.toggle('ghost', b.dataset.t !== que); b.setAttribute('aria-pressed', b.dataset.t === que); } });
   }
   async function entrar(clave) {
     const b = $('matEntrar'); b.disabled = true; estado('Comprobando la clave…');
     try {
       usar(await pedir('materialesEntrar', { clave })); llave(clave); $('matClave').value = '';
       ed = copia(lista); edSede = Math.max(0, ed.sedes.findIndex(s => s.id === sede().id)); cambiado = false;
-      mostrar('editor'); pintarEditor(); estado('');
-    } catch (e) { llave(''); mostrar('clave'); estado(e.message, true); $('matClave').focus(); }
+      coord = true; pintarEditor(); await abrirPanel();
+    } catch (e) { coord = false; ed = null; llave(''); mostrar('clave'); estado(e.message, true); $('matClave').focus(); }
     finally { b.disabled = false; }
   }
   $('matClaveBtn').onclick = () => { if (llave()) entrar(llave()); else { mostrar('clave'); $('matClave').focus(); } };
   $('matEntrar').onclick = () => { const v = $('matClave').value.trim(); if (v) entrar(v); else estado('Escribe la clave.', true); };
   $('matClave').addEventListener('keydown', e => { if (e.key === 'Enter') $('matEntrar').click(); });
   $('matCancelar').onclick = () => { $('matClave').value = ''; mostrar(''); pintarAvance(); };
+  $('matTabs').addEventListener('click', e => {
+    const b = e.target.closest('[data-t]'); if (!b) return;
+    if (b.dataset.t === 'panel') abrirPanel(); else if (b.dataset.t === 'editor') { mostrar('editor'); estado(''); }
+    else { if (cambiado && !confirm('Hay cambios sin guardar. ¿Salir sin guardarlos?')) return; ed = null; panel = null; coord = false; cambiado = false; llave(''); $('matPanel').innerHTML = ''; mostrar(''); pintar(); }
+  });
+
+  /* ---------- 👥 Coordinación: quién firmó y quién falta ---------- */
+  let pSede = '';
+  const palabras = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(x => x.length > 1);
+  // "Ana Pérez" y "ANA MARIA PEREZ GOMEZ" son la misma persona si todas las palabras del nombre corto (mínimo 2) están en el largo
+  function parecidos(a, b) { const x = palabras(a), y = palabras(b), c = x.length < y.length ? x : y, l = c === x ? y : x; return x.join(' ') === y.join(' ') ? 2 : c.length > 1 && c.every(w => l.includes(w)) ? 1 : 0; }
+  function cruzar(nombres, entregas) { // una entrega solo cuenta para una persona; si hay duda queda en "otros"
+    const de = {};
+    entregas.forEach(e => {
+      const ex = nombres.filter(n => parecidos(n, e.nombre) === 2), pa = ex.length ? ex : nombres.filter(n => parecidos(n, e.nombre));
+      if (pa.length === 1) (de[pa[0]] = de[pa[0]] || []).push(e);
+    });
+    const puestas = [].concat(...Object.values(de));
+    return { de, faltan: nombres.filter(n => !de[n]), otras: entregas.filter(e => !puestas.includes(e)) };
+  }
+  async function abrirPanel() {
+    estado('Cargando las entregas…');
+    panel = await pedir('materialesPanel', { clave: llave() });
+    if (!lista.sedes.some(s => s.id === pSede)) pSede = sede().id;
+    mostrar('panel'); pintarPanel(); estado('');
+  }
+  const fechaHora = h => new Date(h).toLocaleString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  function pintarPanel() {
+    const nombres = panel.personas[pSede] || [], desde = panel.desde[pSede] || '', corte = desde ? new Date(desde + 'T00:00').getTime() : 0;
+    const todas = panel.entregas.filter(e => e.sede === pSede), ahora = todas.filter(e => e.hora >= corte), viejas = todas.filter(e => e.hora < corte), x = cruzar(nombres, ahora);
+    const filaE = (e, extra) => '<div class="mat-per" data-eid="' + esc(e.eid) + '"><div><b>' + esc(e.nombre) + '</b><small>' + esc(e.area) + ' · ' + esc(fechaHora(e.hora)) + ' · recibió ' + (e.total - e.no.length) + ' de ' + e.total + (e.no.length ? '<br><span style="color:#B42318">No entregado: ' + esc(e.no.join(', ')) + '</span>' : '') + '</small></div>' +
+      '<div class="mat-acc" style="margin:0">' + (extra || '') + '<button class="btn ghost mat-mini" type="button" data-p="pdf">⬇️ PDF</button><button class="btn ghost mat-mini" type="button" data-p="word">⬇️ Word</button><button class="btn ghost mat-mini" type="button" data-p="borrar" aria-label="Borrar la entrega de ' + esc(e.nombre) + '">🗑</button></div></div>';
+    const firm = nombres.filter(n => x.de[n]);
+    $('matPanel').innerHTML = (lista.sedes.length > 1 ? '<label class="field" style="max-width:360px;margin-bottom:12px"><span class="lbl">Sede</span><select class="input" data-p="sede">' + lista.sedes.map(s => '<option value="' + esc(s.id) + '"' + (s.id === pSede ? ' selected' : '') + '>' + esc(s.nombre) + '</option>').join('') + '</select></label>' : '') +
+      '<div class="card"><div class="card-head"><h3>⏳ Faltan por firmar</h3><span class="sub">' + (nombres.length ? x.faltan.length + ' de ' + nombres.length : '') + '</span></div>' +
+      (!nombres.length ? '<p class="tag-note">Escribe abajo quiénes deben recibir para saber quién falta.</p>' : !x.faltan.length ? '<p class="tag-note">✅ Ya firmaron todos.</p>' :
+        '<ul class="mat-falta">' + x.faltan.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul><div class="mat-acc"><button class="btn ghost mat-mini" type="button" data-p="copiar">📋 Copiar la lista de los que faltan</button></div>') + '</div>' +
+      '<div class="card"><div class="card-head"><h3>✅ Ya firmaron</h3><span class="sub">' + (nombres.length ? firm.length + ' de ' + nombres.length : ahora.length) + '</span></div>' +
+      (firm.map(n => x.de[n].map(e => filaE(e)).join('')).join('') || (x.otras.length ? '' : '<p class="tag-note">Todavía no ha llegado ninguna entrega.</p>')) +
+      (x.otras.length ? (nombres.length ? '<p class="tag-note" style="margin-top:10px">Estos nombres no coinciden con los de la lista:</p>' : '') + x.otras.map(e => filaE(e, '<button class="btn ghost mat-mini" type="button" data-p="sumar">➕ Agregar a la lista</button>')).join('') : '') +
+      '<div class="mat-acc"><button class="btn ghost mat-mini" type="button" data-p="actualizar">🔄 Actualizar</button></div></div>' +
+      '<div class="card"><div class="card-head"><h3>Quiénes deben recibir</h3><span class="sub">Solo se ve con la clave</span></div><label class="field"><span class="lbl">Nombres, uno por línea</span><textarea class="input" id="matNombres" style="min-height:150px">' + esc(nombres.join('\n')) + '</textarea></label>' +
+      '<label class="field" style="max-width:260px;margin-top:10px"><span class="lbl">Contar entregas desde</span><input class="input" type="date" id="matDesde" value="' + esc(desde) + '"></label>' +
+      '<p class="tag-note" style="margin-top:8px">Para una entrega nueva, pon la fecha en que empieza: todos vuelven a aparecer como pendientes y las anteriores quedan guardadas abajo.</p><div class="mat-acc"><button class="btn primary" type="button" data-p="guardar">💾 Guardar</button></div></div>' +
+      (viejas.length ? '<div class="card"><details><summary style="cursor:pointer;font-weight:800">🗂 Entregas anteriores (' + viejas.length + ')</summary>' + viejas.map(e => filaE(e)).join('') + '</details></div>' : '') +
+      '<p class="tag-note">Espacio usado: ' + panel.uso + ' %.' + (panel.uso >= 80 ? ' Descarga y borra las entregas viejas para que sigan llegando las nuevas.' : '') + '</p>';
+  }
+  async function guardarEsperados(nombres, desde) {
+    Object.assign(panel, await pedir('materialesEsperados', { clave: llave(), sede: pSede, nombres: nombres.map(n => n.trim()).filter((n, i, l) => n && l.indexOf(n) === i), desde })); pintarPanel(); estado('✅ Guardado.');
+  }
+  $('matPanel').addEventListener('change', e => { if (e.target.dataset.p === 'sede') { pSede = e.target.value; pintarPanel(); } });
+  $('matPanel').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-p]'); if (!b) return;
+    const f = b.closest('[data-eid]'), en = f && panel.entregas.find(x => x.eid === f.dataset.eid), que = b.dataset.p, txt = b.textContent;
+    if (que === 'borrar' && !confirm('¿Borrar la entrega de ' + en.nombre + ' del ' + fechaHora(en.hora) + '? No se puede recuperar; descárgala antes si la necesitas.')) return;
+    b.disabled = true;
+    try {
+      if (que === 'actualizar') await abrirPanel();
+      else if (que === 'copiar') { await navigator.clipboard.writeText([...$('matPanel').querySelectorAll('.mat-falta li')].map(x => x.textContent).join('\n')); estado('✅ Lista copiada.'); }
+      else if (que === 'guardar') await guardarEsperados($('matNombres').value.split('\n'), $('matDesde').value);
+      else if (que === 'sumar') await guardarEsperados($('matNombres').value.split('\n').concat(en.nombre), $('matDesde').value);
+      else if (que === 'borrar') { await pedir('materialesBorrar', { clave: llave(), eid: en.eid }); await abrirPanel(); }
+      else {
+        b.textContent = '⏳…'; const r = await pedir('materialesEntrega', { clave: llave(), eid: en.eid });
+        r.filas.forEach(i => { i.firma = r.firmas[i.f] || ''; }); r.dia = r.hora;
+        if (await guardarArchivo(que === 'pdf' ? await pdf(r) : await word(r), nombreArchivo(r, que === 'pdf' ? 'pdf' : 'docx'), r.nombre)) estado('✅ Descargada la entrega de ' + r.nombre + '.');
+      }
+    } catch (x) { estado((x && x.message) || String(x), true); $('matEstado').scrollIntoView({ block: 'center' }); }
+    finally { b.disabled = false; if (que === 'pdf' || que === 'word') b.textContent = txt; }
+  });
+
   function pintarEditor() {
     const s = ed.sedes[edSede], c = (k, lbl, v) => '<label class="field"><span class="lbl">' + lbl + '</span><input class="input" data-e="' + k + '" value="' + esc(v) + '"></label>';
     const COLS = [['articulo', 'Artículo / código'], ['cantidad', 'Cantidad'], ['presentacion', 'Presentación']];
@@ -9108,7 +9190,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
       s.items.map((it, i) => '<div class="mat-ed" data-i="' + i + '">' + COLS.map(k => '<input class="input" data-k="' + k[0] + '" placeholder="' + k[1] + '" aria-label="' + k[1] + '" value="' + esc(it[k[0]]) + '">').join('') +
         '<span><button type="button" class="sube" data-b="subir" title="Subir" aria-label="Subir"' + (i ? '' : ' disabled') + '>▲</button><button type="button" class="x" data-b="quitar" title="Quitar" aria-label="Quitar">✕</button></span></div>').join('') +
       '<div class="mat-acc"><button class="btn ghost" type="button" data-b="agregar">➕ Agregar artículo</button></div></div>' +
-      '<div class="mat-acc" style="margin-bottom:16px"><button class="btn primary" type="button" data-b="guardar">💾 Guardar para todos</button><button class="btn ghost" type="button" data-b="salir">🔒 Salir</button></div>';
+      '<div class="mat-acc" style="margin-bottom:16px"><button class="btn primary" type="button" data-b="guardar">💾 Guardar para todos</button></div>';
   }
   $('matEditor').addEventListener('input', e => {
     const s = ed.sedes[edSede], x = e.target; if (x.dataset.e === 'cual') return;
@@ -9127,7 +9209,6 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
       catch (x) { estado(x.message, true); b.disabled = false; b.textContent = '💾 Guardar para todos'; }
       $('matEstado').scrollIntoView({ block: 'center' }); return;
     }
-    if (que === 'salir') { if (cambiado && !confirm('Hay cambios sin guardar. ¿Salir sin guardarlos?')) return; ed = null; cambiado = false; llave(''); mostrar(''); pintar(); return; }
     if (que === 'agregar') s.items.push({ id: azar(), articulo: '', cantidad: '1', presentacion: '' });
     else if (que === 'quitar') s.items.splice(i, 1);
     else if (que === 'subir') s.items.splice(i - 1, 0, s.items.splice(i, 1)[0]);
@@ -9142,25 +9223,27 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   /* ---------- Hoja igual al formato (vista previa y PDF) ---------- */
   const logo = () => window.CISADDE_LOGO || (typeof LOGO_SRC !== 'undefined' ? LOGO_SRC : '');
   const POR_HOJA = 14, ANCHOS = [375, 111, 305, 157, 158];
+  function actual() { const s = sede(), l = lista || { codigo: '', vigente: '' }; return { sede: s.id, sedeNombre: s.nombre, entrega: s.entrega, codigo: l.codigo, vigente: l.vigente, area: d.area.trim(), nombre: d.nombre.trim(),
+    filas: s.items.map(i => { const m = marca(i); return { articulo: i.articulo, cantidad: i.cantidad, presentacion: i.presentacion, ok: m.ok || '', fecha: m.fecha || '', firma: m.firma || '' }; }) }; }
+  function huella() { const t = JSON.stringify(actual()); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h + '-' + t.length; }
   const textoFecha = m => m.ok === 'no' ? 'NO ENTREGADO' : fecha(m.fecha);
-  function paginas() { // de a 14 filas por hoja; las que sobran quedan en blanco, como en el original
-    const its = sede().items, p = [];
+  function paginas(v) { // de a 14 filas por hoja; las que sobran quedan en blanco, como en el original
+    const its = v.filas, p = [];
     for (let i = 0; i < Math.max(1, its.length); i += POR_HOJA) { const x = its.slice(i, i + POR_HOJA); while (x.length < POR_HOJA) x.push(null); p.push(x); }
     return p;
   }
-  function hojas() {
-    const s = sede(), l = lista || { codigo: '', vigente: '' };
+  function hojas(v) {
     const cab = '<table><colgroup>' + ANCHOS.map(a => '<col style="width:' + (a / 11.06) + '%">').join('') + '</colgroup><tr><td rowspan="2" class="c" style="height:96px">' +
       (logo() ? '<img src="' + logo() + '" alt="CISADDE" style="height:86px;display:block;margin:auto">' : '<b>CISADDE</b>') + '</td>' +
-      '<td colspan="3" class="c n" style="height:78px">ENTREGA DE PAPELERÍA</td><td rowspan="2" class="c n">CÓDIGO<br>' + esc(l.codigo) + '<br>Vigente desde:<br>' + esc(l.vigente) + '</td></tr>' +
+      '<td colspan="3" class="c n" style="height:78px">ENTREGA DE PAPELERÍA</td><td rowspan="2" class="c n">CÓDIGO<br>' + esc(v.codigo) + '<br>Vigente desde:<br>' + esc(v.vigente) + '</td></tr>' +
       '<tr><td colspan="3" class="c n">ÁREA DE ATENCIÓN MÉDICA INTEGRAL</td></tr><tr><td colspan="5" style="height:9px;padding:0"></td></tr>' +
-      '<tr><td colspan="3" style="height:22px"><b>AREA:</b> ' + esc(d.area.toUpperCase()) + '</td><td colspan="2"><b>SEDE:</b> ' + esc(s.nombre) + '</td></tr>' +
-      '<tr><td colspan="5" style="height:22px"><b>NOMBRE DE TERAPEUTA QUE RECIBE:</b> ' + esc(d.nombre.toUpperCase()) + '</td></tr>' +
-      '<tr><td colspan="5" style="height:22px"><b>NOMBRE Y CARGO DE QUIEN ENTREGA:</b> ' + esc(s.entrega) + '</td></tr><tr><td colspan="5" style="height:16px;padding:0"></td></tr>' +
+      '<tr><td colspan="3" style="height:22px"><b>AREA:</b> ' + esc(v.area.toUpperCase()) + '</td><td colspan="2"><b>SEDE:</b> ' + esc(v.sedeNombre) + '</td></tr>' +
+      '<tr><td colspan="5" style="height:22px"><b>NOMBRE DE TERAPEUTA QUE RECIBE:</b> ' + esc(v.nombre.toUpperCase()) + '</td></tr>' +
+      '<tr><td colspan="5" style="height:22px"><b>NOMBRE Y CARGO DE QUIEN ENTREGA:</b> ' + esc(v.entrega) + '</td></tr><tr><td colspan="5" style="height:16px;padding:0"></td></tr>' +
       '<tr class="n c"><td style="height:44px">ARTICULO/CODIGO</td><td>CANTIDAD</td><td>PRESENTACION</td><td>FECHA DE RECIBIDO</td><td>FIRMA</td></tr>';
-    return paginas().map(p => '<div class="mat-pag">' + cab + p.map(it => {
+    return paginas(v).map(p => '<div class="mat-pag">' + cab + p.map(it => {
       if (!it) return '<tr class="it"><td></td><td></td><td></td><td></td><td></td></tr>';
-      const m = marca(it);
+      const m = it;
       return '<tr class="it"><td>' + esc(it.articulo) + '</td><td>' + esc(it.cantidad) + '</td><td>' + esc(it.presentacion) + '</td><td>' + textoFecha(m) + '</td><td style="padding:0 2px">' + (m.firma ? '<img src="' + esc(m.firma) + '" alt="">' : '') + '</td></tr>';
     }).join('') + '</table></div>').join('');
   }
@@ -9170,27 +9253,27 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     tVista = setTimeout(() => {
       if (sec.hidden || $('matLlenar').hidden) return;
       const v = $('matVista'), ancho = v.parentElement.clientWidth - 24; if (ancho <= 0) return;
-      v.innerHTML = hojas(); v.style.width = '1056px';
+      v.innerHTML = hojas(actual()); v.style.width = '1056px';
       const k = Math.min(1, ancho / 1056); v.style.transform = 'scale(' + k + ')'; v.parentElement.style.height = (v.offsetHeight * k + 24) + 'px';
     }, 120);
   }
   window.addEventListener('resize', pintarVista);
 
   /* ---------- Descargas ---------- */
-  const nombreArchivo = ext => 'Entrega de materiales - ' + d.nombre.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '') + ' - ' + hoy() + '.' + ext;
-  async function guardarArchivo(blob, nombre) { // false = la persona canceló
+  const nombreArchivo = (v, ext) => 'Entrega de materiales - ' + v.nombre.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '') + ' - ' + hoy(v.dia) + '.' + ext;
+  async function guardarArchivo(blob, nombre, quien) { // false = la persona canceló
     try {
       const dl = window.claude && typeof window.claude.use === 'function' ? await window.claude.use('downloads') : null;
       // meta: en la app se guarda en Drive en "Entregas de materiales" (no en la carpeta de un paciente)
-      if (dl) { await dl.save({ filename: nombre, data: blob, meta: { formato: 'materiales', titulo: 'Entrega de materiales', paciente: 'Entrega a ' + d.nombre, terapeuta: d.nombre } }); return true; }
+      if (dl) { await dl.save({ filename: nombre, data: blob, meta: { formato: 'materiales', titulo: 'Entrega de materiales', paciente: 'Entrega a ' + quien, terapeuta: quien } }); return true; }
     } catch (e) { if (e && (e.code === 'declined' || e.code === 'rate_limited')) return false; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); return true;
   }
-  async function pdf() {
+  async function pdf(v) {
     if (typeof html2canvas !== 'function' || !window.jspdf) throw new Error('No se cargaron los componentes del PDF (revisa el internet).');
     const caja = document.createElement('div');
-    caja.style.cssText = 'position:fixed;left:-12000px;top:0;width:1056px;'; caja.innerHTML = hojas(); document.body.appendChild(caja);
+    caja.style.cssText = 'position:fixed;left:-12000px;top:0;width:1056px;'; caja.innerHTML = hojas(v); document.body.appendChild(caja);
     try {
       const doc = new window.jspdf.jsPDF('l', 'mm', 'letter'), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), pags = caja.querySelectorAll('.mat-pag');
       for (let i = 0; i < pags.length; i++) {
@@ -9203,28 +9286,28 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
       return doc.output('blob');
     } finally { caja.remove(); }
   }
-  async function word() {
+  async function word(v) {
     const P = window.CISADDE_DOC && window.CISADDE_DOC.piezas;
     if (!P) throw new Error('No se cargó el generador de Word.');
     const { run, par, celda, fila, tabla, imagen, aPng, zip, NS, XML } = P;
-    const C = [4780, 1415, 3889, 2002, 2014], suma = (a, b) => C.slice(a, b).reduce((x, y) => x + y, 0), T = suma(0, 5), s = sede();
+    const C = [4780, 1415, 3889, 2002, 2014], suma = (a, b) => C.slice(a, b).reduce((x, y) => x + y, 0), T = suma(0, 5);
     const b = t => run(t || '', { b: 1 }), r = t => run(t || ''), cen = (w, x, o) => celda(w, par(x, { jc: 'center' }), Object.assign({ v: 'center' }, o || {}));
     const fina = '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="60" w:lineRule="exact"/></w:pPr></w:p>';
     const lg = await aPng(logo(), 1900000, 800000), imgs = [];
     const cab = [
-      fila([cen(C[0], lg ? imagen('rIdLogo', lg, 1, 'Logo') : b('CISADDE'), { vmerge: 'inicio' }), cen(suma(1, 4), b('ENTREGA DE PAPELERÍA'), { span: 3 }), cen(C[4], b('CÓDIGO\n' + lista.codigo + '\nVigente desde:\n' + lista.vigente), { vmerge: 'inicio' })], { alto: 1000 }),
+      fila([cen(C[0], lg ? imagen('rIdLogo', lg, 1, 'Logo') : b('CISADDE'), { vmerge: 'inicio' }), cen(suma(1, 4), b('ENTREGA DE PAPELERÍA'), { span: 3 }), cen(C[4], b('CÓDIGO\n' + v.codigo + '\nVigente desde:\n' + v.vigente), { vmerge: 'inicio' })], { alto: 1000 }),
       fila([celda(C[0], '', { vmerge: 'sigue' }), cen(suma(1, 4), b('ÁREA DE ATENCIÓN MÉDICA INTEGRAL'), { span: 3 }), celda(C[4], '', { vmerge: 'sigue' })]),
       fila([celda(T, fina, { span: 5 })]),
-      fila([celda(suma(0, 3), par(b('AREA: ') + r(d.area.toUpperCase())), { span: 3 }), celda(suma(3, 5), par(b('SEDE: ') + r(s.nombre)), { span: 2 })]),
-      fila([celda(T, par(b('NOMBRE DE TERAPEUTA QUE RECIBE: ') + r(d.nombre.toUpperCase())), { span: 5 })]),
-      fila([celda(T, par(b('NOMBRE Y CARGO DE QUIEN ENTREGA: ') + r(s.entrega)), { span: 5 })]),
+      fila([celda(suma(0, 3), par(b('AREA: ') + r(v.area.toUpperCase())), { span: 3 }), celda(suma(3, 5), par(b('SEDE: ') + r(v.sedeNombre)), { span: 2 })]),
+      fila([celda(T, par(b('NOMBRE DE TERAPEUTA QUE RECIBE: ') + r(v.nombre.toUpperCase())), { span: 5 })]),
+      fila([celda(T, par(b('NOMBRE Y CARGO DE QUIEN ENTREGA: ') + r(v.entrega)), { span: 5 })]),
       fila([celda(T, fina, { span: 5 })]),
       fila(['ARTICULO/CODIGO', 'CANTIDAD', 'PRESENTACION', 'FECHA DE RECIBIDO', 'FIRMA'].map((x, i) => cen(C[i], b(x))), { alto: 600 })];
     const hs = [];
-    for (const p of paginas()) {
+    for (const p of paginas(v)) {
       const fs = [];
       for (const it of p) {
-        const m = it ? marca(it) : {}, x = it || {}, g = m.firma ? await aPng(m.firma, 1100000, 225000) : null; let im = '';
+        const m = it || {}, x = m, g = m.firma ? await aPng(m.firma, 1100000, 225000) : null; let im = '';
         if (g) { im = imagen('rIdFirma' + imgs.length, g, 100 + imgs.length, 'Firma' + imgs.length); imgs.push(g); }
         fs.push(fila([cen(C[0], r(x.articulo)), cen(C[1], r(x.cantidad)), cen(C[2], r(x.presentacion)), cen(C[3], r(textoFecha(m))), cen(C[4], im)], { alto: 440 }));
       }
@@ -9245,10 +9328,31 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
         '<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>' }
     ].concat(lg ? [{ name: 'word/media/logo.png', data: lg.data }] : [], imgs.map((g, i) => ({ name: 'word/media/firma' + i + '.png', data: g.data }))));
   }
+  // Firma pequeña para enviar (pesa poco y se ve igual en el formato)
+  const achicar = src => new Promise((ok, mal) => { const im = new Image(); im.onload = () => { const k = Math.min(1, 300 / im.width, 90 / im.height), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); const g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
+    const px = g.getImageData(0, 0, c.width, c.height), q = px.data; for (let i = 0; i < q.length; i += 4) { const on = q[i + 3] > 70; q[i] = on ? 11 : 0; q[i + 1] = on ? 31 : 0; q[i + 2] = on ? 77 : 0; q[i + 3] = on ? 255 : 0; } g.putImageData(px, 0, 0); ok(c.toDataURL('image/png')); }; im.onerror = () => mal(new Error('No se pudo leer la firma.')); im.src = src; });
+  async function enviar() {
+    if (!d.eid) d.eid = azar() + azar();
+    const v = actual(), h = huella(), de = d, unicas = []; if (d.enviado === h) return;
+    v.filas.forEach(i => { i.f = i.firma ? (unicas.includes(i.firma) ? unicas.indexOf(i.firma) : unicas.push(i.firma) - 1) : -1; delete i.firma; });
+    v.firmas = await Promise.all(unicas.map(achicar));
+    await pedir('materialesEnviar', { eid: de.eid, datos: v });
+    de.enviado = h; if (de === d) guardar();
+  }
+  $('matEnviar').onclick = async () => {
+    const b = $('matEnviar'); b.disabled = true; b.textContent = '⏳ Enviando…';
+    try { await enviar(); pintarAvance(); } catch (e) { pintarAvance(); estado('No se envió: ' + e.message, true); }
+  };
   async function descargar(tipo, boton) {
     if (faltantes().length) { pintarAvance(); return; }
     const txt = boton.textContent, n = tipo === 'pdf' ? 'PDF' : 'Word'; boton.disabled = true; boton.textContent = '⏳ Creando…';
-    try { if (await guardarArchivo(tipo === 'pdf' ? await pdf() : await word(), nombreArchivo(tipo === 'pdf' ? 'pdf' : 'docx'))) estado('✅ Entrega descargada en ' + n + '.'); }
+    try {
+      const v = actual(), ok = await guardarArchivo(tipo === 'pdf' ? await pdf(v) : await word(v), nombreArchivo(v, tipo === 'pdf' ? 'pdf' : 'docx'), v.nombre);
+      let aviso = ''; try { await enviar(); } catch (e) { aviso = e.message; }
+      pintarAvance();
+      if (aviso) estado((ok ? 'Se descargó, pero no' : 'No') + ' llegó a la coordinación: ' + aviso, true);
+      else if (ok) estado('✅ Entrega descargada en ' + n + ' y recibida por la coordinación.');
+    }
     catch (e) { estado('No se pudo crear el ' + n + ': ' + ((e && e.message) || e), true); }
     finally { boton.disabled = false; boton.textContent = txt; }
   }
@@ -9258,9 +9362,9 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   mostrar('');
   nav.addEventListener('click', () => {
     goto('materiales');
-    if (!ed) { d = Object.assign(vacia(), leer(CLAVE) || d); pintar(); cargar(); }
+    if (!coord) { d = Object.assign(vacia(), leer(CLAVE) || d); pintar(); cargar(); }
   });
-  window.CISADDE_MATERIALES = { pdf, word };
+  window.CISADDE_MATERIALES = { pdf: () => pdf(actual()), word: () => word(actual()) };
 })();
 </script>
 <!-- MATERIALES:FIN -->
