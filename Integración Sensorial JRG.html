@@ -9170,7 +9170,8 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   $('matCancelar').onclick = () => { $('matClave').value = ''; mostrar(''); pintarAvance(); };
   $('matTabs').addEventListener('click', e => {
     const b = e.target.closest('[data-t]'); if (!b) return;
-    if (b.dataset.t === 'panel') abrirPanel(); else if (b.dataset.t === 'editor') { mostrar('editor'); estado(''); }
+    if (ocupado) return;
+    if (b.dataset.t === 'panel') { ocupado = true; abrirPanel().catch(x => estado(x.message, true)).finally(() => { ocupado = false; }); } else if (b.dataset.t === 'editor') { mostrar('editor'); estado(''); }
     else { if (cambiado && !confirm('Hay cambios sin guardar. ¿Salir sin guardarlos?')) return; ed = null; panel = null; coord = false; cambiado = false; llave(''); $('matPanel').innerHTML = ''; mostrar(''); pintar(); }
   });
 
@@ -9219,11 +9220,13 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     Object.assign(panel, await pedir('materialesEsperados', { clave: llave(), sede: pSede, nombres: nombres.map(n => n.trim()).filter((n, i, l) => n && l.indexOf(n) === i), desde })); pintarPanel(); estado('✅ Guardado.');
   }
   $('matPanel').addEventListener('change', e => { if (e.target.dataset.p === 'sede') { pSede = e.target.value; pintarPanel(); } });
+  let ocupado = false; // una cosa a la vez: así una respuesta vieja no tapa lo recién guardado
   $('matPanel').addEventListener('click', async e => {
     const b = e.target.closest('button[data-p]'); if (!b) return;
+    if (ocupado) { estado('Espera un momento, todavía está cargando…'); return; }
     const f = b.closest('[data-eid]'), en = f && panel.entregas.find(x => x.eid === f.dataset.eid), que = b.dataset.p, txt = b.textContent;
     if (que === 'borrar' && !confirm('¿Borrar la entrega de ' + en.nombre + ' del ' + fechaHora(en.hora) + '? No se puede recuperar; descárgala antes si la necesitas.')) return;
-    b.disabled = true;
+    ocupado = b.disabled = true;
     try {
       if (que === 'actualizar') await abrirPanel();
       else if (que === 'copiar') { await navigator.clipboard.writeText([...$('matPanel').querySelectorAll('.mat-falta li')].map(x => x.textContent).join('\n')); estado('✅ Lista copiada.'); }
@@ -9236,7 +9239,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
         if (await guardarArchivo(que === 'pdf' ? await pdf(r) : await word(r), nombreArchivo(r, que === 'pdf' ? 'pdf' : 'docx'), r.nombre)) estado('✅ Descargada la entrega de ' + r.nombre + '.');
       }
     } catch (x) { estado((x && x.message) || String(x), true); $('matEstado').scrollIntoView({ block: 'center' }); }
-    finally { b.disabled = false; if (que === 'pdf' || que === 'word') b.textContent = txt; }
+    finally { ocupado = b.disabled = false; if (que === 'pdf' || que === 'word') b.textContent = txt; }
   });
 
   function pintarEditor() {
