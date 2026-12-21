@@ -9633,7 +9633,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   const fecha = f => f ? f.split('-').reverse().join('/') : '';
   const dia = f => new Date(f + 'T12:00').toLocaleDateString('es-CO', { weekday: 'long' });
   const duro = m => Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min';
-  const SEDES = ['Alegra', 'Norte', 'Betania'], AREAS = ['Psicología', 'Fonoaudiología', 'Terapia Ocupacional', 'Fisioterapia', 'Educación Especial', 'Administrativo', 'Colaboradores'];
+  const SEDES = ['Alegra', 'Norte', 'Betania'], AREAS = ['Psicología', 'Fonoaudiología', 'Terapia Ocupacional', 'Fisioterapia', 'Integración Sensorial', 'Educación Especial', 'Administrativo', 'Colaboradores'];
   const MOTIVOS = ['Permiso', 'Cita médica', 'Incapacidad', 'Vacaciones', 'Calamidad', 'Falta sin justificar', 'Otro'];
   // h = [hora a la que debía entrar, tolerancia]. Minutos tarde (desde la hora de entrada) o 0
   const tarde = (h, e) => h && e - h[0] > h[1] ? e - h[0] : 0;
