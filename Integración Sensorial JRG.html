@@ -9769,7 +9769,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     caja('personas').innerHTML = '<div class="card"><div class="card-head"><h3>⏰ Horario de entrada</h3></div><div class="grid cols-2"><label class="field"><span class="lbl">Hora de entrada general</span><input class="input" type="time" data-g="hora" value="' + aHora(genteHora) + '"></label><label class="field"><span class="lbl">Minutos de tolerancia</span><input class="input" type="number" min="0" max="120" data-g="tol" value="' + genteTol + '"></label></div><p class="tag-note" style="margin-top:8px">Si alguien entra a otra hora, escríbela en su fila. Un horario nuevo cuenta desde hoy. Sin hora, no se marcan llegadas tarde.</p></div>' +
       '<div class="card"><div class="card-head"><h3>👥 Personas por sede</h3><span class="sub">' + gente.length + ' en total · se guarda solo</span></div>' +
       '<div class="as-acc as-sedes" style="margin-bottom:12px">' + SEDES.concat(sin ? ['-'] : []).map(s => '<button class="btn ' + (s === pSede ? 'primary' : 'ghost') + '" type="button" data-ps="' + s + '" aria-pressed="' + (s === pSede) + '">' + (s === '-' ? '⚠️ Sin sede' : '📍 ' + s) + ' (' + gente.filter(p => enSede(p, s)).length + ')</button>').join('') + '</div>' +
-      (pSede === '-' ? '<p class="tag-note" style="margin-bottom:10px">Estas personas todavía no tienen sede. Elige la sede de cada una y desaparecen de aquí.</p>' :
+      (pSede === '-' ? '<div class="as-form"><b>Estas personas todavía no tienen sede.</b><p class="tag-note" style="margin:6px 0">Elige la sede de cada una, o pásalas todas de una vez:</p><div class="as-acc">' + SEDES.map(x => '<button class="btn ghost" type="button" data-todas="' + x + '">Pasar todas a ' + x + '</button>').join('') + '</div></div>' :
         '<div class="as-form"><b>➕ Agregar a la sede ' + esc(pSede) + '</b><div class="grid cols-3" style="margin-top:8px"><label class="field"><span class="lbl">Nombre completo</span><input class="input" data-n="nombre" maxlength="80" autocomplete="off"></label>' +
         '<label class="field"><span class="lbl">Área</span><select class="input" data-n="area">' + opAreas(lee('cisadde.asistencia.area')) + '</select></label><label class="field"><span class="lbl">Hora de entrada (si es distinta)</span><input class="input" type="time" data-n="hora"></label></div>' +
         '<div class="as-acc" style="margin-top:8px"><button class="btn primary" type="button" data-b="agregar">➕ Agregar y guardar</button></div>' +
@@ -9780,7 +9780,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
         return cab + '<div class="as-per" data-i="' + x.i + '"><input class="input" data-k="nombre" placeholder="Nombre" aria-label="Nombre" value="' + esc(x.p.nombre) + '"><select class="input" data-k="area" aria-label="Área de ' + esc(x.p.nombre) + '">' + opAreas(a === 'Sin área' ? '' : a) + '</select>' +
           '<select class="input" data-k="sede" aria-label="Sede de ' + esc(x.p.nombre) + '">' + (SEDES.includes(x.p.sede) ? '' : op('', true, 'Elige la sede…')) + SEDES.map(s => op(s, s === x.p.sede)).join('') + '</select>' +
           '<input class="input" type="time" data-k="hora" title="Entra a otra hora" aria-label="Hora de entrada de ' + esc(x.p.nombre) + ', si es distinta" value="' + aHora(x.p.hora) + '"><button class="as-x" type="button" data-b="quitar" title="Quitar" aria-label="Quitar a ' + esc(x.p.nombre) + '">✕</button></div>';
-      }).join('') || '<p class="tag-note">Todavía no hay personas en esta sede.</p>') + '</div>';
+      }).join('') || '<p class="tag-note">Todavía no hay personas en esta sede.</p>') + (pSede !== '-' ? '<div class="as-acc" style="margin-top:12px"><button class="btn primary" type="button" data-b="otra">➕ Agregar otra persona a ' + esc(pSede) + '</button></div>' : '') + '</div>';
   }
   // Guarda toda la lista. Si ya se está guardando, espera y guarda lo último.
   async function guardarGente(repintar, aviso) {
@@ -9809,8 +9809,10 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     else if (g === 'tol') { genteTol = Math.min(120, Math.max(0, Math.round(+v || 0))); guardarGente(false, '✅ Tolerancia guardada.'); }
   });
   caja('personas').addEventListener('click', e => {
-    const b = e.target.closest('[data-b],[data-ps]'); if (!b) return;
+    const b = e.target.closest('[data-b],[data-ps],[data-todas]'); if (!b) return;
     if (b.dataset.ps) { pSede = b.dataset.ps; pintarPersonas(); return; }
+    if (b.dataset.todas) { const x = b.dataset.todas, sin = gente.filter(p => enSede(p, '-')); if (!confirm('¿Pasar ' + sin.length + ' personas a la sede ' + x + '?')) return; sin.forEach(p => { p.sede = x; }); pSede = x; pintarPersonas(); guardarGente(true, '✅ ' + sin.length + ' personas quedaron en ' + x + '.'); return; }
+    if (b.dataset.b === 'otra') { const n = caja('personas').querySelector('[data-n="nombre"]'); n.scrollIntoView({ block: 'center' }); n.focus(); return; }
     const que = b.dataset.b, ya = new Map(gente.map(p => [plano(limpia(p.nombre)), p]));
     if (que === 'guardar') guardarGente(true);
     else if (que === 'quitar') { const p = gente[+b.closest('[data-i]').dataset.i]; if (!confirm('¿Quitar a ' + p.nombre + ' de la lista? Su historial se conserva.')) return; gente.splice(gente.indexOf(p), 1); pintarPersonas(); guardarGente(true, '✅ Se quitó a ' + p.nombre + '.'); }
