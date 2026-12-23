@@ -8796,9 +8796,44 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
       formato.versiones.map(v => '<tr><td>' + t(v.version) + '</td><td>' + t(v.fecha) + '</td><td>' + t(v.responsable) + '</td><td>' + t(v.modificacion) + '</td></tr>').join('') + '</table>' + pie();
     return [p1, p2, p3].map(h => '<div class="acta-pag">' + h + '</div>').join('');
   }
+  /* Una hoja que no cabe (muchos asistentes, un desarrollo largo…) sigue en otra hoja con el mismo
+     encabezado y pie: las tablas se parten por filas y repiten sus títulos; un texto largo se parte por palabras.
+     Las hojas deben estar en pantalla (ancho 794 px) para poder medirlas. */
+  function paginar(raiz) {
+    const ALTO = 1123;
+    raiz.querySelectorAll('.acta-pag').forEach(pag => {
+      if (pag.scrollHeight <= ALTO + 1) return;
+      const pie = pag.querySelector('.pie'), enc = pag.querySelector('.enc');
+      const partes = [...pag.children].filter(x => x !== pie && x !== enc); partes.forEach(x => x.remove());
+      let hoja = pag;
+      const cabe = () => hoja.scrollHeight <= ALTO + 1, poner = x => hoja.insertBefore(x, hoja.querySelector('.pie'));
+      const otra = () => { const p = document.createElement('div'); p.className = 'acta-pag'; p.innerHTML = encabezado(); if (pie) p.appendChild(pie.cloneNode(true)); hoja.after(p); hoja = p; };
+      const titulo = r => [...r.cells].every(c => c.classList.contains('sec'));
+      function colocar(x) {
+        poner(x); if (cabe()) return;
+        const filas = x.tagName === 'TABLE' ? [...x.rows] : [], datos = filas.filter(r => !titulo(r));
+        if (datos.length > 1) { // tabla: pasan filas del final hasta que quepa
+          const sobra = [];
+          while (!cabe() && datos.length > 1) { const r = datos.pop(); r.remove(); sobra.unshift(r); }
+          if (cabe()) { const t2 = x.cloneNode(false); t2.style.marginTop = '0'; filas.filter(titulo).forEach(r => t2.appendChild(r.cloneNode(true))); sobra.forEach(r => t2.appendChild(r)); otra(); colocar(t2); return; }
+          sobra.forEach(r => x.appendChild(r));
+        }
+        const txt = x.querySelector('.texto');
+        if (txt && datos.length === 1) { // un texto largo: las palabras que caben se quedan aquí
+          const pal = txt.textContent.split(/(?<=\s)/); let a = 0, b = pal.length;
+          while (a < b) { const m = Math.ceil((a + b) / 2); txt.textContent = pal.slice(0, m).join(''); if (cabe()) a = m; else b = m - 1; }
+          if (a > 0 && a < pal.length) { txt.textContent = pal.slice(0, a).join(''); const t2 = x.cloneNode(true); t2.style.marginTop = '0'; t2.querySelector('.texto').textContent = pal.slice(a).join(''); t2.querySelector('.texto').style.height = 'auto'; otra(); colocar(t2); return; }
+          txt.textContent = pal.join('');
+        }
+        if ([...hoja.children].some(y => y !== x && !y.classList.contains('enc') && !y.classList.contains('pie'))) { x.remove(); otra(); colocar(x); } // pasa entera a la hoja siguiente
+      }
+      partes.forEach(colocar);
+    });
+  }
   function pintarVista() {
     const v = $('actaVista'); if (!v || sec.hidden) return;
-    v.innerHTML = hojas();
+    v.innerHTML = hojas(); paginar(v);
+    v.querySelectorAll('img').forEach(i => { if (!i.complete) i.addEventListener('load', () => { clearTimeout(tVista); tVista = setTimeout(pintarVista, 50); }, { once: true }); });
     const ancho = v.parentNode.clientWidth - 24, k = Math.min(1, ancho / 794);
     v.style.transform = 'scale(' + k + ')';
     v.style.width = '794px'; v.parentNode.style.height = Math.round(v.scrollHeight * k + 30) + 'px';
@@ -8907,6 +8942,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     caja.innerHTML = hojas();
     document.body.appendChild(caja);
     try {
+      await Promise.all([...caja.querySelectorAll('img')].map(i => i.decode ? i.decode().catch(() => {}) : 0)); paginar(caja);
       const doc = new window.jspdf.jsPDF('p', 'mm', 'a4');
       const pags = caja.querySelectorAll('.acta-pag');
       for (let i = 0; i < pags.length; i++) {
