@@ -8370,7 +8370,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     '<button class="btn ghost" type="button" id="actaCopiar">📋 Copiar texto</button><button class="btn ghost" type="button" id="actaNueva">🆕 Nueva acta</button></div></div>' +
     '<p class="tag-note" id="actaEstado" style="margin-bottom:14px;display:none;"></p>' +
     '<div class="card"><div class="card-head"><h3>Datos de la reunión</h3></div><div class="grid cols-3">' +
-    campo('numero', 'Acta número') + campo('paciente', 'Nombre del paciente', 'text', 'placeholder="Si la reunión es sobre un paciente"') + campo('fecha', 'Fecha', 'date') + campo('ciudad', 'Ciudad') + campo('lugar', 'Lugar de reunión') +
+    campo('numero', 'Acta número', 'text', 'placeholder="Se pone solo"') + campo('paciente', 'Nombre del paciente', 'text', 'placeholder="Si la reunión es sobre un paciente"') + campo('fecha', 'Fecha', 'date') + campo('ciudad', 'Ciudad') + campo('lugar', 'Lugar de reunión') +
     campo('horaIni', 'Hora inicio', 'time') + campo('horaFin', 'Hora fin', 'time') + '</div></div>' +
     '<div class="card no-print" id="actaQrCard"><div class="card-head"><h3>📱 Participación con código QR</h3><span class="sub">Profesionales y papás desde su celular</span></div><div id="actaQrCuerpo"></div></div>' +
     '<div class="card"><div class="card-head"><h3>1. Objetivo(s) de la reunión</h3></div><label class="field"><span class="lbl">Objetivo</span>' +
@@ -8532,8 +8532,28 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
     if (!confirm('¿Empezar un acta nueva? Se borra lo escrito en esta (descárgala antes si la necesitas). Los datos del formato se conservan.' + (acta.qr && acta.qr.abierta ? '\n\nEl código QR de esta reunión se cerrará.' : ''))) return;
     if (acta.qr && acta.qr.abierta) pedirQr('cerrar', credencial()).catch(() => {});
     const n = parseInt(acta.numero, 10);
-    acta = vacia(isNaN(n) ? '' : String(n + 1)); guardar(); pintarTodo(); estado('🆕 Acta nueva' + (acta.numero ? ' número ' + acta.numero : '') + '.');
+    acta = vacia(); guardar(); pintarTodo(); estado('🆕 Acta nueva.'); ponerNumero(isNaN(n) ? 0 : n);
   };
+  /* Número automático: lo da el servidor del QR, así dos equipos nunca sacan el mismo.
+     Si alguien lo escribe a mano, al descargar o crear el QR se avisa al servidor y el siguiente sigue desde ese. */
+  const ULTIMO = 'cisadde.acta.ultimo';
+  let pidiendoNumero = false;
+  async function ponerNumero(desde) {
+    if (acta.numero || pidiendoNumero || !abierta()) return;
+    pidiendoNumero = true; const esta = acta;
+    try {
+      const r = await pedirQr('numeroActa', { clave: claveEscrita(), desde: Math.max(desde || 0, Number(localStorage.getItem(ULTIMO) || 0)) });
+      if (esta !== acta || acta.numero) return; // ya se cambió de acta o lo escribieron a mano
+      acta.numero = acta.numAuto = String(r.numero); try { localStorage.setItem(ULTIMO, String(r.numero)); } catch (e) {}
+      try { localStorage.setItem(CLAVE, JSON.stringify(acta)); } catch (e) {} guardar(); pintarCampos(); estado('🔢 Acta número ' + r.numero + '.');
+    } catch (e) { estado('No se pudo traer el número del acta (' + ((e && e.message) || e) + '). Escríbelo a mano o vuelve a entrar.', true); }
+    finally { pidiendoNumero = false; }
+  }
+  async function registrarNumero() {
+    const n = parseInt(String(acta.numero || '').replace(/\D+/g, ''), 10);
+    if (!(n > 0) || String(n) === acta.numAuto || String(n) === acta.numReg) return;
+    try { await pedirQr('registrarActa', { clave: claveEscrita(), numero: n }); acta.numReg = String(n); localStorage.setItem(ULTIMO, String(Math.max(n, Number(localStorage.getItem(ULTIMO) || 0)))); guardar(); } catch (e) {}
+  }
 
   /* ---------- Hoja igual al formato (vista previa y PDF) ---------- */
   const logo = () => window.CISADDE_LOGO || (typeof LOGO_SRC !== 'undefined' ? LOGO_SRC : '');
@@ -8763,6 +8783,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   async function descargar(tipo, boton) {
     try { await antesDeDescargar(); } catch (e) { return; } // se mejoró con IA: primero se revisa
     const txt = boton.textContent; boton.disabled = true; boton.textContent = '⏳ Creando…';
+    registrarNumero();
     try {
       const blob = tipo === 'pdf' ? await pdf() : await word();
       await guardarArchivo(blob, nombreArchivo(tipo === 'pdf' ? 'pdf' : 'docx'));
@@ -8812,7 +8833,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   btnCerrar.type = 'button'; btnCerrar.className = 'btn ghost'; btnCerrar.textContent = '🔒 Bloquear';
   btnCerrar.title = 'Vuelve a pedir la clave en este equipo';
   sec.querySelector('.page-head .btn-row').appendChild(btnCerrar);
-  function aplicarCandado() { sec.classList.toggle('acta-cerrada', !abierta()); if (!sec.classList.contains('acta-cerrada')) pintarVista(); }
+  function aplicarCandado() { sec.classList.toggle('acta-cerrada', !abierta()); if (!sec.classList.contains('acta-cerrada')) { pintarVista(); ponerNumero(0); } }
   async function probarClave() {
     const v = $('actaClave').value, err = $('actaClaveErr');
     if (!v.trim()) { err.textContent = 'Escribe la clave.'; err.style.display = ''; return; }
@@ -8898,6 +8919,7 @@ if(ir) setTimeout(() => { irA(ir); pintarBotonPlan(); }, 0);
   }
   async function crearQr() {
     const b = $('qrCrear') || $('qrOtro'); if (b) { b.disabled = true; b.textContent = '⏳ Creando…'; }
+    registrarNumero();
     try {
       const r = await pedirQr('crear', { clave: claveEscrita(), numero: acta.numero, fecha: fecha(acta.fecha), lugar: acta.lugar, objetivo: acta.objetivo });
       acta.qr = { token: r.token, llave: r.llave, url: PAGINA_QR + r.token, abierta: true, participantes: [], aportes: (acta.qr && acta.qr.aportes) || {} };
